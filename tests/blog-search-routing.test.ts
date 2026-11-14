@@ -16,6 +16,18 @@ async function background() {
  return Object.assign((message: object, sender = { id: 'own-extension' }) => new Promise(resolve => listener({ type: 'SEARCH_OWN_BLOG', ...message }, sender, resolve)), { query, send });
 }
 describe('own blog search routing', () => {
+ it('switches all public lookups to the selected profile while blocking other registered profiles',async()=>{
+  const selected='https://blog.naver.com/other_blog';
+  mocks.load.mockResolvedValue({settings:{blogUrl:selected,blogUrls:[ownBlog,selected]}});
+  const request=await background();
+  for(const type of ['SEARCH_OWN_BLOG','RECENT_OWN_BLOG','BLOG_CATEGORIES']){
+   expect(await request({type,blogUrl:ownBlog,query:'연애',page:1,windowId:77})).toMatchObject({ok:false});
+   expect(await request({type,blogUrl:selected,query:'연애',page:1,windowId:77})).toMatchObject({ok:true});
+  }
+  expect(mocks.fetch).toHaveBeenCalledExactlyOnceWith({blogUrl:selected,query:'연애',page:1});
+  expect(mocks.recent).toHaveBeenCalledExactlyOnceWith(selected,1);
+  expect(request.send).toHaveBeenCalledExactlyOnceWith(10,{type:'BLOG_CATEGORIES_HTML',blogUrl:selected},{frameId:0});
+ });
  it('fetches categories through only the top Naver frame in the panel window', async () => {
   const request = await background();
   expect(await request({ type: 'BLOG_CATEGORIES', blogUrl: ownBlog, windowId: 77, url: 'https://evil.test' })).toEqual({ ok: true, html: 'category widget', url: 'category URL' });

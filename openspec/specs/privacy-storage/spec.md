@@ -37,9 +37,26 @@
 - **WHEN** 설정 저장이 실패하고 이후 성공한 조작이 없다
 - **THEN** 실패를 안내하고 실제 저장 상태와 화면을 다시 일치시킨다
 
+### Requirement: DATA-005 최대 3개 블로그와 기존 자료 보존
+시스템은 정규화한 블로그 주소를 최대 3개와 선택한 주소를 로컬에 저장해야 하며(SHALL), 기존 단일 blogUrl 자료와 schemaVersion 1·백업 version 1을 계속 지원해야 한다(MUST). 등록 삭제와 전환은 글 자료 및 공통 설정을 삭제하지 않아야 한다(MUST).
+
+#### Scenario: 기존 단일 블로그 사용자
+- **WHEN** blogUrls 목록이 없는 기존 저장 자료를 읽고 블로그를 추가한다
+- **THEN** 원래 blogUrl을 첫 등록으로 유지하고 원래 글·설정·프리셋을 보존한다
+
+#### Scenario: 등록 상한과 동시 저장
+- **WHEN** 개별 또는 여러 패널의 동시 등록 결과가 3개를 초과한다
+- **THEN** 기존 주소를 덮어쓰지 않고 초과 요청을 거절한다
+
+#### Scenario: 등록 삭제와 백업 복원
+- **WHEN** 등록을 삭제하거나 설정을 포함한 전체 백업을 복원한다
+- **THEN** 삭제한 블로그의 저장 글도 보존하고 전체 복원은 등록 목록·선택·보관 글을 복원한다. 글만 가져오기는 현재 등록한 블로그로 제한한다
+
 ## Evidence
 - 구현: `public/manifest.json`, `public/privacy.html`, `src/platform/storage.ts`, `src/platform/link-card-cache.ts`, `src/core/backup.ts`, `src/core/merge-database.ts`.
 - 등록 자료: `store/privacy-fields-ko.txt`, `store/site/privacy.html`, `website/privacy/index.html`.
 - 자동 검사: `tests/backup-demo.test.ts`, `tests/postconditions-storage.test.ts`, `tests/link-card-cache.test.ts`, `tests/release-audit-backup.test.ts`, `scripts/verify-package.mjs`, `scripts/verify-store.mjs`.
 
 - 2026-11-10 로컬 수정본 검증: `tests/fast-editing-state.test.tsx`, `tests/fast-format-input.test.ts`, `tests/fast-settings-save.test.tsx`, `tests/selection-performance.test.ts`, `tests/panel-refresh-performance.test.tsx`. 공개 스토어 반영과 구분한다.
+
+- 다중 블로그: `src/core/blog-profiles.ts`, `src/ui/BlogSwitcher.tsx`, `src/ui/BlogSettings.tsx`, `tests/blog-profiles.test.ts`, `tests/blog-profile-ui.test.tsx`, `tests/blog-search-routing.test.ts`. 로컬 검증 기록: `docs/기능-다중블로그-20261114.md`.

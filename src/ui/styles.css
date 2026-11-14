@@ -66,3 +66,5 @@
 @media(max-width:600px){.break-compare{grid-template-columns:minmax(0,1fr)}.break-preview-view{padding:16px 15px 0}}
 
 .recent-post-controls{justify-content:flex-end;margin:0 0 12px}.recent-post-controls .text-btn{display:inline-flex;align-items:center;gap:5px}
+
+.blog-profile-list{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}.blog-profile-list li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:6px 10px}.blog-profile-list li.selected{border-color:#9ecbad;background:#f1f9f2}.blog-profile-select{flex:1;min-width:0;text-align:left;padding:10px 4px}.blog-profile-select strong,.blog-profile-select span{display:block;overflow-wrap:anywhere}.blog-profile-select strong{font-size:13px;color:#334e3d}.blog-profile-select span{font-size:11px;color:#718778;margin-top:5px}.blog-profile-select[aria-pressed=true] span{color:var(--green)}.blog-switcher{margin-bottom:18px}

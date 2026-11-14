@@ -1,7 +1,8 @@
 import type { Backup, Database, Preset, Settings } from './types';
-import { normalizeBlog, safeColor, plainText, validatePost, upsertPosts } from './security';
+import { safeColor, plainText, validatePost, upsertPosts } from './security';
 import { defaultDatabase } from './defaults';
 import {validateSchedulePreferences} from './schedule';
+import {validateBlogProfiles,validateRegisteredPost} from './blog-profiles';
 import {migrateDefaultColors,assertNaverFormat,isNaverQuoteStyle} from './naver-format-options';
 const LIMIT=20*1024*1024;
 export function validatePreset(value:unknown):Preset {
@@ -20,7 +21,7 @@ export function validateSettings(value:unknown):Settings {
  if(!value||typeof value!=='object')throw new Error('설정 자료를 확인해 주세요.');
  const s=value as Settings,r=s.rules;if(!r||!['selection','body'].includes(r.scope)||![1,2].includes(r.sentences)||!Number.isInteger(r.longLength)||r.longLength<10||r.longLength>120||![0,1,2].includes(r.blankLines)||typeof r.preserveExisting!=='boolean'||typeof r.reflow!=='boolean'||(r.reflow&&r.scope!=='selection')||(r.longMode!==undefined&&!['meaning','length'].includes(r.longMode)))throw new Error('줄바꿈 규칙을 확인해 주세요.');
  const shortcutPresets:Record<string,string>={};for(const [key,val] of Object.entries(s.shortcutPresets??{}))if(/^[1-8]$/.test(key)&&typeof val==='string')shortcutPresets[key]=plainText(val,100);
- return {blogUrl:normalizeBlog(s.blogUrl??''),rules:{scope:r.scope,sentences:r.sentences,longLength:r.longLength,longMode:r.longMode??'meaning',blankLines:r.blankLines,preserveExisting:r.preserveExisting,reflow:r.reflow},shortcutPresets,...(s.schedule!==undefined?{schedule:validateSchedulePreferences(s.schedule)}:{})};
+ return {...validateBlogProfiles(s.blogUrl??'',s.blogUrls),rules:{scope:r.scope,sentences:r.sentences,longLength:r.longLength,longMode:r.longMode??'meaning',blankLines:r.blankLines,preserveExisting:r.preserveExisting,reflow:r.reflow},shortcutPresets,...(s.schedule!==undefined?{schedule:validateSchedulePreferences(s.schedule)}:{})};
 }
 export function exportBackup(db:Database,include:{presets:boolean;rules:boolean;posts:boolean}):Backup {return {format:'naver-blog-helper',version:1,exportedAt:new Date().toISOString(),...(include.presets?{presets:db.presets.map(validatePreset)}:{}),...(include.rules?{settings:validateSettings(db.settings)}:{}),...(include.posts?{posts:db.posts.map(p=>validatePost(p))}: {})};}
 export function parseBackup(raw:string):Backup {
@@ -36,7 +37,9 @@ export function parseBackup(raw:string):Backup {
 }
 export function importBackup(db:Database,b:Backup,replaceSettings:boolean):Database {
  const settings=replaceSettings&&b.settings?validateSettings(b.settings):db.settings;
- const incoming=b.posts?.map(p=>validatePost(p,settings.blogUrl))??[];
+ // A full restore must also retain archived posts from removed profiles.
+ // Posts-only imports remain scoped to the currently registered blogs.
+ const incoming=b.posts?.map(p=>replaceSettings&&b.settings?validatePost(p):validateRegisteredPost(p,settings))??[];
  const incomingPresets=(b.presets??[]).filter(p=>replaceSettings||!db.presets.some(old=>old.id===p.id)).map(p=>{const preset=migrateDefaultColors(validatePreset(p));try{assertNaverFormat(preset.format);}catch(error){throw new Error('가져올 프리셋 “'+preset.name+'”: '+(error instanceof Error?error.message:String(error)));}return preset;});
  const presets=replaceSettings&&b.presets?incomingPresets:[...db.presets,...incomingPresets];
  return {schemaVersion:1,settings,presets,posts:upsertPosts(db.posts,incoming).posts};

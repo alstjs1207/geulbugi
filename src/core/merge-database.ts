@@ -2,6 +2,7 @@ import type { Database } from './types';
 import { hydrateDatabase } from './backup';
 import { upsertPosts } from './security';
 import {DEFAULT_SCHEDULE} from './schedule';
+import {registeredBlogs} from './blog-profiles';
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function mergeItems<T>(current:T[],base:T[],next:T[],key:(item:T)=>string):T[]{
  const before=new Map(base.map(item=>[key(item),item])),after=new Map(next.map(item=>[key(item),item]));
@@ -12,7 +13,14 @@ function mergeItems<T>(current:T[],base:T[],next:T[],key:(item:T)=>string):T[]{
 // Merge only the fields changed by a writer. Background serializes extension writes.
 export function mergeDatabase(current:Database,base:Database,next:Database):Database{
  const settings=structuredClone(current.settings);
- if(!equal(base.settings.blogUrl,next.settings.blogUrl))settings.blogUrl=next.settings.blogUrl;
+ if(!equal(registeredBlogs(base.settings),registeredBlogs(next.settings))||base.settings.blogUrl!==next.settings.blogUrl){
+  settings.blogUrls=mergeItems(registeredBlogs(current.settings),registeredBlogs(base.settings),registeredBlogs(next.settings),url=>url);
+  if(base.settings.blogUrl!==next.settings.blogUrl){
+   if(next.settings.blogUrl&&!settings.blogUrls.includes(next.settings.blogUrl))throw new Error('선택한 블로그가 삭제되었어요. 등록 목록을 다시 확인해 주세요.');
+   settings.blogUrl=next.settings.blogUrl;
+  }
+  if(!settings.blogUrls.includes(settings.blogUrl))settings.blogUrl=settings.blogUrls[0]??'';
+ }
  for(const key of Object.keys(next.settings.rules) as (keyof Database['settings']['rules'])[])
   if(!equal(base.settings.rules[key],next.settings.rules[key]))Object.assign(settings.rules,{[key]:next.settings.rules[key]});
  const shortcutKeys=new Set([...Object.keys(base.settings.shortcutPresets),...Object.keys(next.settings.shortcutPresets)]);

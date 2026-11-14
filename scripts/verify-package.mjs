@@ -12,7 +12,7 @@ if(pkg.version!==manifest.version)fail('Package and manifest versions differ');
 if(manifest.name!=='글부기 - 네이버 블로그 편집 도우미'||manifest.short_name!=='글부기'||manifest.action.default_title!=='글부기 열기')fail('Product branding differs from the approved name');
 if(!manifest.description||manifest.description.length>132)fail('Invalid store description');
 if(manifest.content_scripts.some(script=>script.matches.some(match=>match!=='https://blog.naver.com/*')))fail('Unexpected content script host');
-const files=[manifest.background.service_worker,manifest.side_panel.default_path,manifest.options_page,...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),'privacy.html','THIRD_PARTY_NOTICES.txt'];
+const files=[manifest.background.service_worker,manifest.side_panel.default_path,manifest.options_page,...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),'privacy.html','THIRD_PARTY_NOTICES.txt','LICENSE'];
 for(const file of files){if(file.startsWith('/')||file.includes('..'))fail('Unsafe package path');await access(resolve(root,file));}
 for(const file of ['sidepanel.html','options.html']){
  const html=await readFile(resolve(root,file),'utf8');
@@ -23,7 +23,14 @@ const policy=await readFile(resolve(root,'privacy.html'),'utf8');
 if(!policy.includes('chrome.storage.local')||!policy.includes('삭제')||!policy.includes('네이버'))fail('Privacy disclosure is incomplete');
 if(/<script|<iframe|<form|\b(?:src|href)=["'](?:http:|javascript:)/i.test(policy))fail('Active or insecure privacy page');
 const notices=await readFile(resolve(root,'THIRD_PARTY_NOTICES.txt'),'utf8');
+if(!Buffer.from(await readFile('LICENSE')).equals(await readFile(resolve(root,'LICENSE'))))fail('Packaged project license differs from LICENSE');
 for(const name of ['react','react-dom','scheduler','lucide-react'])if(!notices.includes(name+' '))fail('Missing third-party notice: '+name);
+// Validate the built panel rather than inferring feature inclusion from source
+// files or a bumped manifest. The preserved 1.2.1 ZIP predates these controls.
+const panel=await readFile(resolve(root,manifest.side_panel.default_path),'utf8');
+const panelScripts=[...panel.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)].map(match=>match[1].replace(/^\//,''));
+const panelCode=(await Promise.all(panelScripts.map(file=>readFile(resolve(root,file),'utf8')))).join('\n');
+for(const marker of ['blogUrls','블로그를 최대 3개 등록','사용할 블로그'])if(!panelCode.includes(marker))fail('Missing multi-blog feature in built panel: '+marker);
 // Confirm the 128px icon has real alpha padding and 96px artwork, not an
 // opaque 128px square that violates the store's icon sizing guidance.
 const icon=await readFile(resolve(root,manifest.icons['128']));

@@ -8,10 +8,13 @@ import { loadBlogCategories, loadRecentBlog, openExtensionManager, searchOwnBlog
 import { RECENT_BLOG_RELOAD_MESSAGE, type RecentBlogResult } from '../core/blog-recent';
 import type { BlogCategory } from '../core/blog-categories';
 import { Busy, Empty, Notice } from './components';
+import {BlogSwitcher} from './BlogSwitcher';
 
 type Props = {
  active?: boolean;
  blogUrl: string;
+ blogUrls?: string[];
+ onSelectBlog?: (url: string) => Promise<void>;
  posts: Post[];
  keywords: string[];
  linkedUrls: string[];
@@ -127,6 +130,7 @@ export function OwnPostsPanel(props: Props) {
  }
 
  return <>
+  {props.blogUrls&&props.blogUrls.length>1&&props.onSelectBlog&&<BlogSwitcher blogUrl={blogUrl} blogUrls={props.blogUrls} onSelect={props.onSelectBlog} disabled={busy}/>}
   <div className="section-title"><h2>관련 내 글 찾기</h2><span className="count">{source === 'saved' ? ownPosts.length + '개 저장' : mode === 'recent' ? '최근 글' : result ? result.total.toLocaleString('ko-KR') + '개 검색' : '내 블로그 검색'}</span></div>
   <div className="segmented post-source" aria-label="내 글 검색 대상">
    <button type="button" className={source === 'blog' ? 'active' : ''} aria-pressed={source === 'blog'} onClick={() => setSource('blog')}>블로그 검색</button>

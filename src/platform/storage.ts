@@ -4,6 +4,7 @@ import { validateSettings,validatePreset,hydrateDatabase } from '../core/backup'
 import { mergeDatabase } from '../core/merge-database';
 import {migrateDefaultColors} from '../core/naver-format-options';
 import { normalizeBlog } from '../core/security';
+import {addBlog,selectBlog,removeBlog,registeredBlogs} from '../core/blog-profiles';
 export const STORAGE_KEY='naver-blog-helper:v1';
 export const isExtension=()=>typeof chrome!=='undefined'&&!!chrome.runtime?.id;
 export async function loadDatabase():Promise<Database>{
@@ -39,8 +40,20 @@ export function commitDatabaseDiff(base:Database,next:Database):Promise<Database
 export async function saveBlogAddress(input:string,persist:(update:(current:Database)=>Database)=>Promise<void>):Promise<string>{
  const normalized=normalizeBlog(input);
  if(!normalized)throw new Error('블로그 주소를 입력해 주세요.');
- await persist(current=>({...current,settings:{...current.settings,blogUrl:normalized}}));
+ await persist(current=>({...current,settings:addBlog(current.settings,normalized)}));
  const stored=await loadDatabase();
  if(stored.settings.blogUrl!==normalized)throw new Error('저장된 주소를 확인하지 못했어요. 설정을 다시 열고 확인해 주세요.');
  return stored.settings.blogUrl;
+}
+
+export async function selectBlogAddress(input:string,persist:(update:(current:Database)=>Database)=>Promise<void>):Promise<void>{
+ const normalized=normalizeBlog(input);
+ await persist(current=>({...current,settings:selectBlog(current.settings,normalized)}));
+ if((await loadDatabase()).settings.blogUrl!==normalized)throw new Error('블로그 전환을 저장하지 못했어요. 다시 시도해 주세요.');
+}
+
+export async function removeBlogAddress(input:string,persist:(update:(current:Database)=>Database)=>Promise<void>):Promise<void>{
+ const normalized=normalizeBlog(input);
+ await persist(current=>({...current,settings:removeBlog(current.settings,normalized)}));
+ if(registeredBlogs((await loadDatabase()).settings).includes(normalized))throw new Error('블로그 등록 삭제를 확인하지 못했어요. 다시 시도해 주세요.');
 }

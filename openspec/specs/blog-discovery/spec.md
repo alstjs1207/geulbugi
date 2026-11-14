@@ -41,6 +41,19 @@
 - **WHEN** 위젯이 실행 토큰을 포함하거나 응답 URL이 다른 블로그·호스트·카테고리를 가리킨다
 - **THEN** 응답을 거절하고 원격 코드를 실행하거나 편집 변경을 보내지 않는다
 
+### Requirement: BLOG-005 등록 블로그 전환
+시스템은 설정에 등록한 최대 3개 블로그 중 하나를 설정 또는 내 글 탭에서 선택할 수 있어야 하며(SHALL), 검색·최근 글·카테고리·저장한 글을 선택한 블로그에 한정해야 한다(MUST). 전환 시 이전 검색어·카테고리·응답을 새 블로그의 결과에 섞지 않아야 한다(MUST).
+
+#### Scenario: 내 글 탭에서 다른 블로그 선택
+- **WHEN** 이전 블로그 조회가 진행 중일 때 다른 등록 블로그를 선택한다
+- **THEN** 새 블로그의 최근 글과 카테고리를 조회하고 저장 자료를 blogId로 구분하며 이전 응답을 표시하지 않는다
+
+#### Scenario: 등록된 다른 블로그로 조회 요청
+- **WHEN** 선택하지 않은 주소 또는 미등록 주소로 공개 조회를 요청한다
+- **THEN** 네트워크 조회 전에 거절한다
+
 ## Evidence
 - 구현: `src/core/blog-recent.ts`, `src/core/blog-categories.ts`, `src/core/blog-search.ts`, `src/platform/blog-search-fetch.ts`, `src/platform/bridge.ts`, `src/background.ts`, `src/content.ts`, `src/ui/OwnPostsPanel.tsx`.
 - 자동 검사: `tests/blog-recent.test.ts`, `tests/blog-categories.test.ts`, `tests/blog-search-fetch.test.ts`, `tests/blog-search-routing.test.ts`, `tests/blog-search.test.ts`, `tests/category-content.test.ts`, `tests/own-posts-panel.test.tsx`, `tests/link-card.test.ts`.
+
+- 다중 블로그: `src/core/blog-profiles.ts`, `src/ui/BlogSwitcher.tsx`, `src/ui/BlogSettings.tsx`, `tests/blog-profiles.test.ts`, `tests/blog-profile-ui.test.tsx`, `tests/blog-search-routing.test.ts`. 로컬 검증 기록: `docs/기능-다중블로그-20261114.md`.

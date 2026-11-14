@@ -1,7 +1,8 @@
 import { build as buildVite } from 'vite';
 import { build } from 'esbuild';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, copyFile } from 'node:fs/promises';
 await buildVite();
+await copyFile('LICENSE','dist/LICENSE');
 // Retain the complete redistribution notices in every installable package.
 const {readFile}=await import('node:fs/promises');
 const notices=[];
