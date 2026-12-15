@@ -19,10 +19,10 @@ menu?.querySelectorAll('a').forEach(link => link.addEventListener('click', () =>
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu) menu.open = false; });
 
 const gallery = {
-  format: { label: '서식·인용구', src: '/assets/screenshots/format.png', description: '자주 쓰는 서식과 인용구를 저장하고, 선택 영역에 적용하세요. 지정한 단축키로도 빠르게 적용할 수 있어요.', alt: '가을 산책 예시 원고 옆에 서식 프리셋 패널이 열린 글부기 실제 실행 화면' },
+  format: { label: '서식·인용구', src: '/assets/screenshots/format.png', description: '자주 쓰는 서식과 인용구를 저장하고 선택 영역에 적용해요. 서식 카드에서 등록된 키 조합도 바로 확인할 수 있어요.', alt: '가을 산책 예시 원고 옆에 서식 프리셋 패널이 열린 글부기 실제 실행 화면' },
   links: { label: '내 글 링크', src: '/assets/screenshots/links.png', description: '내 블로그의 공개 글을 검색하거나 저장한 글을 찾아, 원하는 위치에 네이버 링크 카드로 넣어요.', alt: '가을 산책 예시 원고 옆에 저장한 글의 제목과 발췌, 미리보기 삽입 버튼이 보이는 실제 화면' },
   photos: { label: '사진 정리', src: '/assets/screenshots/photos.png', description: '사진을 지정한 문단 앞뒤로 옮기고 새 사진을 추가해요. 현재 글의 사진 AI 활용 설정도 한곳에서 켤 수 있어요.', alt: '예시 원고와 사진 AI 활용 설정, 사진 위치를 관리하는 글부기 실제 사진 패널' },
-  linebreak: { label: '줄바꿈', src: '/assets/screenshots/linebreak.png', description: '문장·구절을 우선해 줄을 나누고, 원문과 변경 후의 실제 줄바꿈 위치를 비교한 뒤 적용해요.', alt: '변경 전 원문과 변경 후 줄바꿈 위치를 나란히 보여주는 글부기 줄바꿈 미리보기 실제 화면' },
+  linebreak: { label: '줄바꿈', src: '/assets/screenshots/linebreak.png', description: '기본 20자 기준으로 문장·구절을 우선해 나눠요. 변경 전후를 확인하거나, 저장한 규칙으로 단축키를 눌러 바로 적용할 수 있어요.', alt: '변경 전 원문과 변경 후 줄바꿈 위치를 나란히 보여주는 글부기 줄바꿈 미리보기 실제 화면' },
   schedule: { label: '예약 시간', src: '/assets/screenshots/schedule.png', description: '예약 날짜와 자주 쓰는 시간을 편하게 설정해요. 최종 발행은 네이버 화면에서 직접 확인하고 실행해 주세요.', alt: '예약 날짜, 시간, 자주 쓰는 시간 설정이 보이는 글부기 실제 예약 패널' },
 };
 let currentFeature = 'format';
