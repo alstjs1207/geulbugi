@@ -12,6 +12,6 @@ for(const name of ['react','react-dom','scheduler','lucide-react']){
  notices.push(`${name} ${info.version}\n${await readFile(new URL('LICENSE',directory),'utf8')}`);
 }
 await writeFile('dist/THIRD_PARTY_NOTICES.txt',notices.join('\n\n'+'='.repeat(72)+'\n\n'));
-for (const entry of ['background','content']) await build({entryPoints:[`src/${entry}.ts`],outfile:`dist/${entry}.js`,bundle:true,format:entry==='background'?'esm':'iife',target:'chrome116',minify:true});
+for (const entry of ['background','content','category-observer']) await build({entryPoints:[`src/${entry}.ts`],outfile:`dist/${entry}.js`,bundle:true,format:entry==='background'?'esm':'iife',target:'chrome116',minify:true});
 // Approved, versioned icons are copied from public/icons by Vite.
 console.log('Load unpacked extension: dist/');

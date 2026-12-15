@@ -3,16 +3,18 @@ import { canonicalPost, normalizeBlog, validatePost } from './security';
 import { normalizeCategoryNo } from './blog-categories';
 
 export type RecentBlogPost = Post & { publishedLabel: string };
-export type RecentBlogResult = { blogUrl: string; posts: RecentBlogPost[] };
+export type RecentBlogCursor = { categoryNo: string; nextPage: number; remaining: RecentBlogPost[]; hasMore: boolean };
+export type RecentBlogResult = { blogUrl: string; posts: RecentBlogPost[]; cursor?: RecentBlogCursor };
 export type RecentBlogPage = RecentBlogResult & { hasMore: boolean };
 export const RECENT_BLOG_LIMIT = 10;
 export const RECENT_BLOG_PAGE_LIMIT = 10;
+export const RECENT_BLOG_MAX_PAGE = 1000;
 export const RECENT_BLOG_RELOAD_MESSAGE = '최근 글 페이지가 갱신되지 않았어요. 글부기 패널을 닫고 chrome://extensions에서 글부기를 새로고침한 뒤 다시 열어 주세요.';
 
 export function recentBlogUrl(input: string, page = 1, categoryNo = '0'): string {
  const blogUrl = normalizeBlog(input);
  if (!blogUrl) throw new Error('내 블로그 주소를 먼저 설정해 주세요.');
- if (!Number.isInteger(page) || page < 1 || page > RECENT_BLOG_PAGE_LIMIT) throw new Error('최근 글 페이지를 확인해 주세요.');
+ if (!Number.isInteger(page) || page < 1 || page > RECENT_BLOG_MAX_PAGE) throw new Error('최근 글 페이지를 확인해 주세요.');
  const url = new URL('https://blog.naver.com/PostList.naver');
  url.search = new URLSearchParams({ blogId: blogUrl.split('/').at(-1)!, categoryNo: normalizeCategoryNo(categoryNo), from: 'postList', currentPage: String(page) }).toString();
  return url.href;

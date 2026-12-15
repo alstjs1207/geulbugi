@@ -84,3 +84,12 @@ it('keeps an uncertain shortcut blocked through a healthy probe of the same sess
  await act(async()=>button('연결 다시 확인').click());
  expect(host.querySelector('.recovery-banner')).toBeNull();expect(button('선택 영역에 적용').disabled).toBe(false);
 });
+
+it('shows linebreak shortcut feedback and enables undo without opening a preview',async()=>{
+ await act(async()=>root.render(<App/>));const result=ready();result.snapshot.canUndo=true;
+ await emit({type:'SHORTCUT_RESULT',feature:'linebreak',response:result,windowId:77});
+ expect(host.querySelector('.event-notice')?.textContent).toContain('단축키로 줄바꿈을 적용');expect(button('되돌리기').disabled).toBe(false);
+ expect(host.querySelector('[aria-label="줄바꿈 미리보기"]')).toBeNull();
+ await emit({type:'SHORTCUT_RESULT',feature:'linebreak',response:{...result,unchanged:true},windowId:77});
+ expect(host.querySelector('.event-notice')?.textContent).toContain('변경할 줄바꿈이 없어요');
+});

@@ -59,7 +59,7 @@ describe('own blog search routing', () => {
   expect(mocks.recent).toHaveBeenCalledExactlyOnceWith(ownBlog, 2);
   expect(mocks.fetch).not.toHaveBeenCalled();
  });
- it.each([0, -1, 1.5, 11, '2'])('rejects an invalid recent page before accessing settings or the network: %s', async page => {
+ it.each([0, -1, 1.5, 1001, '2'])('rejects an invalid recent page before accessing settings or the network: %s', async page => {
   const request = await background();
   expect(await request({ type: 'RECENT_OWN_BLOG', blogUrl: ownBlog, page })).toMatchObject({ ok: false });
   expect(mocks.load).not.toHaveBeenCalled(); expect(mocks.recent).not.toHaveBeenCalled();
@@ -96,3 +96,9 @@ describe('own blog search routing', () => {
   expect(mocks.load).toHaveBeenCalledTimes(1);
  });
 });
+
+ it('accepts later recent pages after the first ten without widening blog scope',async()=>{
+  const request=await background();
+  expect(await request({type:'RECENT_OWN_BLOG',blogUrl:ownBlog,page:11})).toMatchObject({ok:true});
+  expect(mocks.recent).toHaveBeenCalledExactlyOnceWith(ownBlog,11);
+ });

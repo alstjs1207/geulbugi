@@ -1,5 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {defaultDatabase} from '../src/core/defaults';
+import {DemoEditor} from '../src/platform/demo';
+import {LINEBREAK_SHORTCUT} from '../src/core/shortcuts';
 import type {EditorRequest, EditorResponse, Preset} from '../src/core/types';
 
 const ready = {ok: true, snapshot: {editable: true}} as EditorResponse;
@@ -91,7 +93,7 @@ describe('registered extension shortcut commands', () => {
   it('does not edit for unassigned, deleted, or unrelated commands', async () => {
     const api = await setup();
     api.db.settings.shortcutPresets['6'] = 'deleted-preset';
-    for (const command of ['apply-preset-5', 'apply-preset-6', 'apply-preset-0', 'apply-preset-9', '_execute_action']) {
+    for (const command of ['apply-preset-5', 'apply-preset-6', 'apply-preset-0', 'apply-preset-9', 'apply-linebreak', '_execute_action']) {
       await api.command(command);
     }
     expect(api.query).not.toHaveBeenCalled();
@@ -148,4 +150,79 @@ describe('registered extension shortcut commands', () => {
     await api.command('apply-preset-2');
     expect(api.send).not.toHaveBeenCalled();
   });
+});
+
+describe('direct linebreak shortcut',()=>{
+ async function linebreakSetup(frames=[{id:1,editable:true}]){
+  const api=await setup(frames),editor=new DemoEditor();
+  api.db.settings.shortcutPresets['5']=LINEBREAK_SHORTCUT;
+  api.send.mockImplementation(async(_tab,message)=>message.request.type==='snapshot'?{ok:true,snapshot:editor.snapshot()}:editor.handle(message.request));
+  return {...api,editor};
+ }
+ const origin={id:10,windowId:77,url:'https://blog.naver.com/msyu1207/postwrite'} as chrome.tabs.Tab;
+ it('uses any selected slot and respects reassignment back to a format or disconnection',async()=>{
+  const api=await linebreakSetup();
+  api.db.settings.shortcutPresets['8']=LINEBREAK_SHORTCUT;
+  await api.command('apply-preset-8',origin);
+  expect(api.send.mock.calls.at(-1)![1].request.type).toBe('linebreak');
+  await api.editor.handle({type:'undo'});api.send.mockClear();
+  api.db.settings.shortcutPresets['8']='body';await api.command('apply-preset-8',origin);
+  expect(api.send.mock.calls.at(-1)![1].request).toMatchObject({type:'format',preset:{id:'body'}});
+  api.send.mockClear();api.db.settings.shortcutPresets['8']='';await api.command('apply-preset-8',origin);expect(api.send).not.toHaveBeenCalled();
+ });
+ it('applies saved rules immediately in the originating frame and supports exact undo',async()=>{
+  const api=await linebreakSetup(),before=api.editor.snapshot();
+  api.db.settings.rules.longLength=24;api.db.settings.rules.blankLines=2;
+  await api.command('apply-preset-5',origin);
+  expect(api.query).not.toHaveBeenCalled();
+  expect(api.send.mock.calls.map(([,m])=>m.request.type)).toEqual(['snapshot','linebreak']);
+  expect(api.send).toHaveBeenLastCalledWith(10,{type:'EDITOR',request:{type:'linebreak',plan:expect.objectContaining({revision:before.revision,documentKey:before.documentKey,rules:api.db.settings.rules})}},{frameId:1});
+  expect(api.editor.snapshot().revision).not.toBe(before.revision);
+  expect(api.notify).toHaveBeenCalledWith({type:'SHORTCUT_RESULT',feature:'linebreak',windowId:77,response:expect.objectContaining({ok:true,snapshot:expect.objectContaining({canUndo:true})})});
+  await api.editor.handle({type:'undo'});expect(api.editor.snapshot().blocks).toEqual(before.blocks);
+ });
+ it('uses whole-body scope without requiring selected text and reads new rules on every press',async()=>{
+  const api=await linebreakSetup();api.editor.select('body-1',0,0);api.db.settings.rules.scope='body';
+  await api.command('apply-preset-5',origin);
+  let requests=api.send.mock.calls.filter(([,m])=>m.request.type==='linebreak');expect(requests).toHaveLength(1);
+  expect(requests[0][1].request).toMatchObject({plan:{rules:{scope:'body',longLength:20}}});
+  await api.editor.handle({type:'undo'});api.db.settings.rules.longMode='length';api.db.settings.rules.longLength=40;
+  await api.command('apply-preset-5',origin);
+  requests=api.send.mock.calls.filter(([,m])=>m.request.type==='linebreak');expect(requests.at(-1)![1].request).toMatchObject({plan:{rules:{longMode:'length',longLength:40}}});
+ });
+ it('reports missing selection without dispatching a mutation or guessing another frame',async()=>{
+  const api=await linebreakSetup([{id:1,editable:true},{id:2,editable:true}]);api.editor.select('body-1',0,0);
+  await api.command('apply-preset-5',origin);
+  expect(api.send).toHaveBeenCalledOnce();expect(api.send.mock.calls[0][2]).toEqual({frameId:2});
+  expect(api.notify).toHaveBeenCalledWith({type:'SHORTCUT_RESULT',feature:'linebreak',windowId:77,response:{ok:false,error:expect.stringContaining('먼저 선택')}});
+ });
+ it('reports no changes as a successful no-op without making an undo entry',async()=>{
+  const api=await linebreakSetup();api.editor.select('body-1',0,2);
+  await api.command('apply-preset-5',origin);
+  expect(api.send.mock.calls.map(([,m])=>m.request.type)).toEqual(['snapshot']);
+  expect(api.notify).toHaveBeenCalledWith({type:'SHORTCUT_RESULT',feature:'linebreak',windowId:77,response:expect.objectContaining({ok:true,unchanged:true})});
+  expect(api.editor.snapshot().canUndo).toBe(false);
+ });
+ it('rejects native unsupported reflow before mutation',async()=>{
+  const api=await linebreakSetup();api.db.settings.rules.reflow=true;api.db.settings.rules.preserveExisting=false;
+  await api.command('apply-preset-5',origin);
+  expect(api.send).toHaveBeenCalledOnce();expect(api.notify).toHaveBeenCalledWith(expect.objectContaining({response:{ok:false,error:expect.stringContaining('다시 정리를 해제')}}));
+ });
+ it('skips a stale frame and builds the plan from the connected frame',async()=>{
+  const api=await linebreakSetup([{id:1,editable:true},{id:2,editable:true}]);
+  api.send.mockImplementation(async(_tab,m,options)=>{if(options.frameId===2)throw new Error('disconnected');return m.request.type==='snapshot'?{ok:true,snapshot:api.editor.snapshot()}:api.editor.handle(m.request);});
+  await api.command('apply-preset-5',origin);
+  expect(api.send.mock.calls.map(([,m,o])=>[m.request.type,o.frameId])).toEqual([['snapshot',2],['snapshot',1],['linebreak',1]]);
+ });
+ it('never retries an uncertain linebreak mutation in another frame',async()=>{
+  const api=await linebreakSetup([{id:1,editable:true},{id:2,editable:true}]);
+  api.send.mockImplementation(async(_tab,m)=>{if(m.request.type==='linebreak')throw new Error('response lost');return {ok:true,snapshot:api.editor.snapshot()};});
+  await api.command('apply-preset-5',origin);
+  expect(api.send.mock.calls.map(([,m])=>m.request.type)).toEqual(['snapshot','linebreak']);
+  expect(api.notify).toHaveBeenCalledWith(expect.objectContaining({feature:'linebreak',response:expect.objectContaining({ok:false,recoveryRequired:true})}));
+ });
+ it('never redirects an unrelated originating tab into an open editor',async()=>{
+  const api=await linebreakSetup();await api.command('apply-preset-5',{...origin,url:'https://example.com/'});
+  expect(api.query).not.toHaveBeenCalled();expect(api.send).not.toHaveBeenCalled();
+ });
 });

@@ -14,8 +14,8 @@ it('routes a live notification into an open dialog and back without duplicating 
  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="설정"]')!.click());
  expect(host.querySelectorAll('.event-notice')).toHaveLength(1);
  expect(host.querySelector('[role="dialog"]>.event-notice')?.getAttribute('role')).toBe('status');
- await click('프리셋 단축키');
- await click('크롬에서 키 조합 지정');
+ await click('단축키');
+ await click('키 조합 설정');
  expect(host.querySelector('[role="dialog"]>.event-notice')?.getAttribute('role')).toBe('alert');
  expect(host.querySelector('.event-notice')?.textContent).toContain('크롬 확장 설치 후');
  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="닫기"]')!.click());

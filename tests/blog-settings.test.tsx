@@ -38,6 +38,16 @@ describe('blog address save feedback inside the settings dialog',()=>{
   expect(host.querySelector('.saved-blog-address')?.textContent).toContain(stored.settings.blogUrl);
   expect(host.textContent).toContain('주소 저장과 별도로 편집기 연결 확인');
  });
+ it('registers an ID using the displayed prefix and keeps URL paste supported',async()=>{
+  await act(async()=>root.render(<BlogSettings savedUrl="" postCount={0} connected={false} onSave={input=>saveBlogAddress(input,persist)}/>));
+  expect(host.querySelector('.blog-address-input>span')?.textContent).toBe('https://blog.naver.com/');
+  expect(host.querySelector('label')?.textContent).toContain('블로그 아이디');
+  await typeUrl('  MY_BLOG  ');await submit();
+  expect((await loadDatabase()).settings.blogUrl).toBe('https://blog.naver.com/my_blog');
+  expect(host.querySelector('input')?.value).toBe('');
+  await typeUrl('https://m.blog.naver.com/my_blog?tracking=x');await submit();
+  expect((await loadDatabase()).settings.blogUrls).toEqual(['https://blog.naver.com/my_blog']);
+ });
  it('shows a storage failure in the dialog and leaves the previously saved value intact',async()=>{
   await saveBlogAddress('https://blog.naver.com/original_blog',persist);
   vi.spyOn(localStorage,'setItem').mockImplementation(()=>{throw new Error('저장 공간이 부족해요.');});

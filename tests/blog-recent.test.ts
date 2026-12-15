@@ -64,7 +64,7 @@ describe('up to ten public recent posts', () => {
   expect(parse(viewer(267, 31) + page(record('1'))).hasMore).toBe(false);
   expect(parse(viewer(267, 1) + '<script>var pagePerPostCount = 3;</script>' + page(record('1'))).hasMore).toBe(false);
  });
- it.each([0, -1, 1.5, 11, NaN, '2'])('rejects unbounded or invalid page numbers: %s', value => {
+ it.each([0, -1, 1.5, 1001, NaN, '2'])('rejects unbounded or invalid page numbers: %s', value => {
   expect(() => recentBlogUrl(ownBlog, value as number)).toThrow('페이지');
  });
  it('does not interpret page scripts and keeps invalid dates empty', () => {
@@ -165,5 +165,43 @@ describe('up to ten public recent posts', () => {
   await expect(loadRecentBlog(ownBlog)).rejects.toThrow('목록을 확인하지 못했어요');
   vi.stubGlobal('chrome', undefined);
   await expect(loadRecentBlog(ownBlog)).rejects.toThrow('설치된 확장 프로그램');
+ });
+});
+
+describe('recent post continuation', () => {
+ it('keeps overflow from a thirty-post page and uses it before another request', async () => {
+  const sendMessage = vi.fn(async ({page: current}: {page:number}) => ({ok:true,html:page(Array.from({length:30},(_,i)=>record(String(100-current*30-i))).join('')),url:recentBlogUrl(ownBlog,current)}));
+  vi.stubGlobal('chrome',{runtime:{id:'test',sendMessage}});
+  const first=await loadRecentBlog(ownBlog);
+  const second=await loadRecentBlog(ownBlog,'0',first);
+  const third=await loadRecentBlog(ownBlog,'0',second);
+  expect([first.posts.length,second.posts.length,third.posts.length]).toEqual([10,20,30]);
+  expect(new Set(third.posts.map(p=>p.url)).size).toBe(30);
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(third.cursor).toMatchObject({hasMore:false,remaining:[]});
+ });
+ it('continues past page ten for a one-post layout and stops at the real last post',async()=>{
+  const sendMessage=vi.fn(async({page:current}:{page:number})=>({ok:true,html:viewer(23,1)+page(record(String(100-current))),url:recentBlogUrl(ownBlog,current)}));
+  vi.stubGlobal('chrome',{runtime:{id:'test',sendMessage}});
+  const first=await loadRecentBlog(ownBlog),second=await loadRecentBlog(ownBlog,'0',first),last=await loadRecentBlog(ownBlog,'0',second);
+  expect([first.posts.length,second.posts.length,last.posts.length]).toEqual([10,20,23]);
+  expect(last.cursor?.hasMore).toBe(false);
+  expect(sendMessage.mock.calls.map(([r])=>r.page)).toEqual(Array.from({length:23},(_,i)=>i+1));
+ });
+ it('preserves overflow and cursor after a later failure and retries without gaps',async()=>{
+  let fail=true;
+  const sendMessage=vi.fn(async({page:current}:{page:number})=>{
+   if(current===5&&fail)throw new Error('연결 실패');
+   return {ok:true,html:page(Array.from({length:3},(_,i)=>record(String(30-(current-1)*3-i))).join(''))+`<a href="${recentBlogUrl(ownBlog,current+1)}">다음</a>`,url:recentBlogUrl(ownBlog,current)};
+  });
+  vi.stubGlobal('chrome',{runtime:{id:'test',sendMessage}});
+  const first=await loadRecentBlog(ownBlog),copy=structuredClone(first);
+  expect(first.cursor?.remaining).toHaveLength(2);
+  await expect(loadRecentBlog(ownBlog,'0',first)).rejects.toThrow('연결 실패');
+  expect(first).toEqual(copy);fail=false;
+  const second=await loadRecentBlog(ownBlog,'0',first);
+  expect(second.posts.map(p=>p.postId)).toEqual(Array.from({length:20},(_,i)=>String(30-i)));
+  expect(sendMessage.mock.calls.map(([r])=>r.page)).toEqual([1,2,3,4,5,5,6,7]);
+  await expect(loadRecentBlog(ownBlog,'9',first)).rejects.toThrow('카테고리');
  });
 });

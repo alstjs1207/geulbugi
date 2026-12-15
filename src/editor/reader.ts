@@ -1,5 +1,7 @@
+import {readNativeCategoryMetadata} from '../core/native-category';
+import {readEditorCategory} from './category';
 import {imageAiMarked} from './photo-ai';
-import type { Block, BlockKind, Marks, Run, Selection, Snapshot } from '../core/types';
+import type { Block, BlockKind, EditorCategory, Marks, Run, Selection, Snapshot } from '../core/types';
 import { blockSignature, documentSignature, hash, mergeRuns } from '../core/hash';
 import { safeHref,canonicalLinkedUrl } from '../core/security';
 import type {CardReference} from '../platform/link-card-cache';
@@ -18,6 +20,7 @@ export class EditorReader {
  private remembered:Selection|null=null;
  private range:Range|null=null;
  private container:HTMLElement|null=null;
+ private categoryContext:{root:HTMLElement|null;url:string;value:EditorCategory|undefined}|undefined;
  private bufferSelection:BufferSelection|null=null;
  private bufferFrames=new Map<HTMLIFrameElement,BufferBinding>();
  private selectionIssue:string|undefined;
@@ -36,6 +39,12 @@ export class EditorReader {
   this.invalidateSelectionContent(this.observer.takeRecords());
   const cached=this.selectionContent;
   return cached&&cached.root===this.getRoot()&&performance.now()-cached.at<100?cached.snapshot:this.read();
+ }
+ private readCategory(url:string,root:HTMLElement|null):EditorCategory|undefined{
+  const parsed=new URL(url),key=parsed.origin+parsed.pathname+parsed.search;
+  const previous=this.categoryContext?.root===root&&this.categoryContext.url===key?this.categoryContext.value:undefined;
+  const value=readEditorCategory(document,url,previous);
+  this.categoryContext={root,url:key,value};return value;
  }
 
  private observer:MutationObserver;
@@ -60,7 +69,13 @@ export class EditorReader {
   this.selectionTimer=setTimeout(()=>{this.selectionTimer=null;if(!this.disposed)this.captureSelection();},60);
  }
  constructor(){
-  this.observer=new MutationObserver(records=>{this.invalidateSelectionContent(records);this.bindInputFrames();});
+  this.observer=new MutationObserver(records=>{
+   // Capture selected categories before the user closes the publish layer;
+   // panel snapshot notifications are deliberately debounced for typing.
+   const publish='[class*="layer_content_set_publish"]';
+   if(records.some(record=>(record.target instanceof Element?record.target:record.target.parentElement)?.closest(publish)||[...record.addedNodes].some(node=>node instanceof Element&&(node.matches(publish)||node.querySelector(publish)))))this.readCategory(location.href,this.getRoot());
+   this.invalidateSelectionContent(records);this.bindInputFrames();
+  });
   this.observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true});
   window.addEventListener('resize',this.invalidateLayout);document.addEventListener('load',this.invalidateLayout,true);
   document.addEventListener('selectionchange',this.selectionListener);
@@ -187,8 +202,12 @@ export class EditorReader {
   let remembered=this.remembered;
   if(remembered){const start=blocks.find(b=>b.id===remembered!.blockId),end=blocks.find(b=>b.id===remembered!.endBlockId);remembered={...remembered,valid:!!start&&!!end&&this.selectionSignature(blocks,remembered.blockId,remembered.endBlockId)===remembered.signature&&!!this.range?.startContainer.isConnected&&!!this.range?.endContainer.isConnected&&this.bufferStillValid()};if(!remembered.valid)this.selectionIssue='선택했던 본문이나 입력 영역이 달라졌어요. 글자를 다시 선택해 주세요.';}
   const url=location.href,parsed=new URL(url),blogId=parsed.searchParams.get('blogId')??parsed.pathname.split('/').filter(Boolean)[0]??'';
+  const category=editable?this.readCategory(url,this.container):undefined;
+  const nativeCategory=editable?readNativeCategoryMetadata(document,url):undefined;
+  const nativeDocument=nativeCategory?.documentId;
+  if(!editable)this.categoryContext=undefined;
   const clicked=blocks.find(b=>this.elements.get(b.id)===this.clickedParagraph),paragraphTarget=clicked&&blockSignature(clicked)===this.clickedSignature?{blockId:clicked.id,signature:this.clickedSignature}:undefined;
-  const snapshot:Snapshot={sessionId:this.sessionId,documentKey:hash({blogId,title,editable}),adapterSignature:ADAPTER_VERSION+'-'+hash({root:this.container?.className,editable,toolbar:!!document.querySelector('button[aria-label*="인용구"],button[title*="인용구"]')}),title,url,revision:documentSignature(title,blocks),editable,blocks,selection:remembered,paragraphTarget,selectionIssue:this.selectionIssue,linkedUrls:[...new Set(blocks.flatMap(b=>[...b.runs.flatMap(r=>r.marks.href?[canonicalLinkedUrl(r.marks.href)!]:[]),...(b.linkCard?[b.linkCard.url]:[])]))],uploadBusy:!!document.querySelector('.se-upload-progress,.se-image-upload-loading,[aria-busy="true"]'),canUndo:false,mediaPending};
+  const snapshot:Snapshot={sessionId:this.sessionId,documentKey:hash({blogId,title,editable,...(nativeDocument?{nativeDocument}:{})}),adapterSignature:ADAPTER_VERSION+'-'+hash({root:this.container?.className,editable,toolbar:!!document.querySelector('button[aria-label*="인용구"],button[title*="인용구"]')}),title,url,revision:documentSignature(title,blocks),editable,blocks,selection:remembered,paragraphTarget,selectionIssue:this.selectionIssue,linkedUrls:[...new Set(blocks.flatMap(b=>[...b.runs.flatMap(r=>r.marks.href?[canonicalLinkedUrl(r.marks.href)!]:[]),...(b.linkCard?[b.linkCard.url]:[])]))],category,categoryPendingBlogUrl:nativeCategory?.phase==='loading'?nativeCategory.blogUrl:undefined,uploadBusy:!!document.querySelector('.se-upload-progress,.se-image-upload-loading,[aria-busy="true"]'),canUndo:false,mediaPending};
   this.selectionContent={root:this.container,snapshot,at:performance.now()};return snapshot;
  }
  async loadPendingPhotos(timeout=6000,options:{signal?:AbortSignal;restoreScroll?:()=>boolean}={}):Promise<void>{

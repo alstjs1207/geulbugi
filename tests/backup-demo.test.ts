@@ -5,6 +5,13 @@ import { DemoEditor,demoPosts } from '../src/platform/demo';
 import { buildBreakPlan } from '../src/core/linebreak';
 import { groupBlocks } from '../src/core/grouping';
 describe('backups and content preservation',()=>{
+ it('uses 20 characters for fresh settings while preserving saved and backed-up lengths',()=>{
+  expect(hydrateDatabase(undefined).settings.rules.longLength).toBe(20);
+  const saved=defaultDatabase();saved.settings.rules.longLength=32;
+  expect(hydrateDatabase(saved).settings.rules.longLength).toBe(32);
+  const backup=parseBackup(JSON.stringify(exportBackup(saved,{presets:false,rules:true,posts:false})));
+  expect(importBackup(defaultDatabase(),backup,true).settings.rules.longLength).toBe(32);
+ });
  it('round trips presets including the quote preset and stored posts',()=>{const db=defaultDatabase();db.posts=demoPosts;db.settings.blogUrl='https://blog.naver.com/example_blog';const backup=parseBackup(JSON.stringify(exportBackup(db,{presets:true,rules:true,posts:true})));const restored=importBackup(defaultDatabase(),backup,true);expect(restored.presets).toEqual(db.presets);expect(restored.posts).toHaveLength(3);expect(restored.settings).toEqual(db.settings);});
  it('ignores old trial records while preserving settings, presets and posts',()=>{
   const db=defaultDatabase();db.posts=demoPosts;db.settings.blogUrl='https://blog.naver.com/example_blog';

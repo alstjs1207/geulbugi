@@ -26,6 +26,7 @@ import {DEFAULT_SCHEDULE} from '../core/schedule';
 import {SchedulePanel} from './SchedulePanel';
 import {RulesEditor} from './RulesEditor';
 import {ShortcutPresets} from './ShortcutPresets';
+import {useShortcutKeys} from './useShortcutKeys';
 import {BreakPreview,BreakExample} from './BreakPreview';
 
 type BlogChange='add'|'select'|'remove';
@@ -43,6 +44,7 @@ export function App(){
  useEffect(()=>{if(liveSnapshot&&recoveryLock&&liveSnapshot.sessionId!==recoveryLock.sessionId)setRecoveryLock(null);},[liveSnapshot?.sessionId,recoveryLock]);
  const [connection,setConnection]=useState('편집기에 연결하고 있어요.'),[busy,setBusy]=useState(false),[toast,setToast]=useState<{text:string;error?:boolean}|null>(null);
  const [presetId,setPresetId]=useState('heading'),[editingPreset,setEditingPreset]=useState<Preset|null>(null),[showRegister,setShowRegister]=useState(false),[showSettings,setShowSettings]=useState(location.pathname.endsWith('options.html'));
+ const shortcutKeys=useShortcutKeys(tab==='format'&&!showSettings);
  const [photoId,setPhotoId]=useState(''),[targetId,setTargetId]=useState(''),[placement,setPlacement]=useState<'before'|'after'>('after'),[positionQuery,setPositionQuery]=useState(''),[expanded,setExpanded]=useState<Set<string>>(new Set());
  const [plan,setPlan]=useState<BreakPlan|null>(null),[selectedChanges,setSelectedChanges]=useState<Set<string>>(new Set()),[pendingBackup,setPendingBackup]=useState<Backup|null>(null),[replaceSettings,setReplaceSettings]=useState(false);
  const fileInput=useRef<HTMLInputElement>(null),saveQueue=useRef<Promise<void>>(Promise.resolve());
@@ -68,20 +70,20 @@ export function App(){
   let active=true,refreshRunning=false,refreshAgain=false;
   const scheduleRefresh=()=>{if(refreshRunning){refreshAgain=true;return;}if(refreshTimer===undefined)refreshTimer=setTimeout(()=>void runRefresh(),80);};
   const runRefresh=async()=>{if(!active)return;if(refreshRunning){refreshAgain=true;return;}clearTimeout(refreshTimer);refreshTimer=undefined;refreshRunning=true;try{await refresh();}finally{refreshRunning=false;if(active&&refreshAgain){refreshAgain=false;scheduleRefresh();}}};
-  const shortcutResult=(response:EditorResponse|undefined,serial:number)=>{
+  const shortcutResult=(response:EditorResponse|undefined,serial:number,feature?:string)=>{
     if(serial!==snapshotSerial.current)return;
     clearTimeout(refreshTimer);refreshTimer=undefined;refreshAgain=false;
-    notify(response?.ok?'단축키로 서식을 적용했어요.':response?.error??'단축키를 실행하지 못했어요.',!response?.ok);
+    notify(response?.ok?feature==='linebreak'?response.unchanged?'현재 규칙으로 변경할 줄바꿈이 없어요.':'단축키로 줄바꿈을 적용했어요.':'단축키로 서식을 적용했어요.':response?.error??'단축키를 실행하지 못했어요.',!response?.ok);
     if(response?.ok){confirmedVersion.current++;setSnapshot(response.snapshot);setConnection('');}
     else {if(response?.recoveryRequired)confirmedVersion.current++;if(response?.recoveryRequired)setRecoveryLock({sessionId:latestSnapshot.current?.sessionId,message:response.error});void refresh();}
   };
-  const listener=(message:{type:string;response?:EditorResponse;windowId?:number})=>{
+  const listener=(message:{type:string;response?:EditorResponse;windowId?:number;feature?:string})=>{
    if(message.type==='PANEL_REFRESH')scheduleRefresh();
    if(message.type==='SHORTCUT_RESULT'){
     // Reserve ordering before the asynchronous window lookup.
     const serial=++snapshotSerial.current;clearTimeout(refreshTimer);refreshTimer=undefined;refreshAgain=false;
-    if(message.windowId===undefined)shortcutResult(message.response,serial);
-    else void chrome.windows.getCurrent().then(window=>{if(active&&window.id===message.windowId)shortcutResult(message.response,serial);}).catch(()=>{});
+    if(message.windowId===undefined)shortcutResult(message.response,serial,message.feature);
+    else void chrome.windows.getCurrent().then(window=>{if(active&&window.id===message.windowId)shortcutResult(message.response,serial,message.feature);}).catch(()=>{});
    }
   };
   const stored=(changes?:Record<string,unknown>,area?:string)=>{if(area&&area!=='local'||changes&&!(STORAGE_KEY in changes))return;const serial=saveSerial.current;void loadDatabase().then(value=>{if(!pendingSaves.current&&serial===saveSerial.current){latestDb.current=value;setDb(value);}}).catch(e=>notify(errorText(e),true));};
@@ -136,6 +138,15 @@ export function App(){
  const settings=()=>setShowSettings(true);
  async function seedDemo(){await save(current=>({...current,settings:addBlog(current.settings,'https://blog.naver.com/example_blog'),posts:upsertPosts(current.posts,demoPosts).posts}));notify('예시 글 3개를 로컬 미리보기에 등록했어요.');}
  async function registerOpened(){if(!db?.settings.blogUrl){setShowSettings(true);notify('내 블로그 주소를 먼저 등록해 주세요.',true);return;}setBusy(true);try{const post=await capturePost(db.settings.blogUrl);await save(current=>({...current,posts:upsertPosts(current.posts,[post]).posts}));notify('열린 내 글을 등록했어요.');}catch(e){notify(errorText(e),true);}finally{setBusy(false);}}
+ async function saveListedPost(post:Post){
+  const valid=validatePost(post,db?.settings.blogUrl);
+  await save(current=>{
+   validateRegisteredPost(valid,current.settings);
+   if(current.posts.some(item=>item.url===valid.url))return current;
+   return {...current,posts:upsertPosts(current.posts,[valid]).posts};
+  });
+  notify('저장한 글에 보관했어요.');
+ }
  async function importFile(file:File|undefined){if(!file)return;try{if(file.size>20*1024*1024)throw new Error('20MB 이하의 JSON 파일을 선택해 주세요.');const raw=await file.text();let backup:Backup;const value=JSON.parse(raw);if(Array.isArray(value)){if(!db?.settings.blogUrl)throw new Error('내 블로그 주소를 먼저 등록해 주세요.');backup={format:'naver-blog-helper',version:1,exportedAt:new Date().toISOString(),posts:value.map(p=>validateRegisteredPost(p,db.settings))};}else backup=parseBackup(raw);setPendingBackup(backup);setReplaceSettings(false);setShowSettings(true);}catch(e){notify(errorText(e),true);}}
  async function previewBreaks(){if(!db||!snapshot)return;try{if(!demo&&db.settings.rules.reflow)throw new Error('선택 범위 다시 정리를 해제해 주세요. 이 편집기에서는 기존 줄을 유지하면서 줄바꿈을 추가해요.');const next=buildBreakPlan(snapshot,db.settings.rules);if(!next.changes.length){notify('현재 규칙으로 변경할 줄바꿈이 없어요.');return;}setPlan(next);setSelectedChanges(new Set(next.changes.map(c=>c.blockId)));}catch(e){notify(errorText(e),true);}}
  const demoSelection=(event:React.MouseEvent<HTMLElement>,id:string)=>{
@@ -157,7 +168,10 @@ export function App(){
    {(recoveryIssue||!snapshot?.editable)&&<RecoveryBanner issue={recoveryIssue} connecting={connection==='편집기에 연결하고 있어요.'} busy={busy||checkingConnection} onCheck={()=>void checkConnection()} onGuide={()=>setShowRecovery(true)}/>}
    {tab==='format'&&<>
     <div className="section-title"><h2>자주 쓰는 서식</h2><button className="text-btn" onClick={()=>setEditingPreset({id:crypto.randomUUID(),name:'',description:'',format:{}})}><Plus size={14}/>추가</button></div>
-    <div className="preset-grid">{db.presets.map(p=><button key={p.id} className={'preset-card '+(selectedPreset?.id===p.id?'selected':'')} onClick={()=>setPresetId(p.id)}><span className="preset-name">{p.format.paragraphStyle==='quote'&&<Quote size={15}/>} {p.name}{selectedPreset?.id===p.id&&<CheckCircle2 size={16}/>}</span><span style={{fontWeight:p.format.bold?700:undefined,color:p.format.color}}>{p.description||'내가 저장한 서식'}</span></button>)}</div>
+    <div className="preset-grid">{db.presets.map(p=>{
+     const shortcuts=shortcutKeys.status==='ready'||shortcutKeys.status==='loading'?Array.from({length:8},(_,i)=>String(i+1)).filter(slot=>db.settings.shortcutPresets[slot]===p.id&&shortcutKeys.keys?.[slot]).map(slot=>({slot,key:shortcutKeys.keys![slot]})):[];
+     return <button key={p.id} className={'preset-card '+(selectedPreset?.id===p.id?'selected':'')} onClick={()=>setPresetId(p.id)}><span className="preset-name">{p.format.paragraphStyle==='quote'&&<Quote size={15}/>} {p.name}{selectedPreset?.id===p.id&&<CheckCircle2 size={16}/>}</span><span className="preset-description" style={{fontWeight:p.format.bold?700:undefined,color:p.format.color}}>{p.description||'내가 저장한 서식'}</span>{shortcuts.length>0&&<span className="preset-shortcuts" aria-label={p.name+' 등록된 단축키'}>{shortcuts.map(({slot,key})=><kbd key={slot} title={'단축키 '+slot} aria-label={'단축키 '+slot+': '+key}>{key}</kbd>)}</span>}</button>;
+    })}</div>
     {selectedPreset&&<>
      <div className="section-title"><h3>{selectedPreset.name}</h3><button className="text-btn" onClick={()=>setEditingPreset(structuredClone(selectedPreset))}>수정</button></div>
      {selectedPreset.format.paragraphStyle==='quote'&&<QuoteStylePicker compact value={resolveQuoteStyle(selectedPreset.format,selectionBlock)} disabled={busy} onChange={style=>void selectQuoteStyle(style)}/>}
@@ -166,7 +180,7 @@ export function App(){
      <div className="preset-preview"><small>미리보기</small>{selectedPreset.format.paragraphStyle==='quote'?<QuotePreview quoteStyle={resolveQuoteStyle(selectedPreset.format,selectionBlock)}><p style={{whiteSpace:'pre-wrap',fontSize:selectedPreset.format.fontSize??16,color:selectedPreset.format.color,fontWeight:selectedPreset.format.bold===undefined?undefined:selectedPreset.format.bold?700:400}}>{displaySelection?.text.slice(0,80)||'천천히 걸어도 충분히 좋은 하루예요.'}</p></QuotePreview>:<p style={{whiteSpace:'pre-wrap',fontSize:selectedPreset.format.fontSize??16,color:selectedPreset.format.color,fontWeight:selectedPreset.format.bold?700:400,backgroundColor:selectedPreset.format.background,textAlign:selectedPreset.format.align}}>{selection?.text.slice(0,80)||'천천히 걸어도 충분히 좋은 하루예요.'}</p>}</div>
     </>}
    </>}
-   <div hidden={tab!=='posts'}><OwnPostsPanel key={db.settings.blogUrl} active={tab==='posts'&&!blogSaving} blogUrl={db.settings.blogUrl} blogUrls={registeredBlogs(db.settings)} onSelectBlog={async url=>{await changeBlog('select',url);}} posts={db.posts} keywords={keywords} linkedUrls={snapshot?.linkedUrls??[]} busy={busy||blogSaving} canInsert={canEdit&&!!selection?.valid&&selection.collapsed} demo={demo} onInsert={post=>void execute({type:'link',post},'링크 미리보기 카드를 삽입했어요.')} onSettings={settings} onRegister={()=>setShowRegister(true)} onOpened={()=>void registerOpened()} onImport={()=>fileInput.current?.click()} onDemo={()=>void seedDemo()}/></div>
+   <div hidden={tab!=='posts'}><OwnPostsPanel key={db.settings.blogUrl} active={tab==='posts'&&!blogSaving} blogUrl={db.settings.blogUrl} blogUrls={registeredBlogs(db.settings)} onSelectBlog={async url=>{await changeBlog('select',url);}} posts={db.posts} onSave={saveListedPost} editorCategory={snapshot?.editable?snapshot.category:undefined} editorCategoryLoading={snapshot?.categoryPendingBlogUrl===db.settings.blogUrl} editorSessionId={snapshot?.sessionId} keywords={keywords} linkedUrls={snapshot?.linkedUrls??[]} busy={busy||blogSaving} canInsert={canEdit&&!!selection?.valid&&selection.collapsed} demo={demo} onInsert={post=>void execute({type:'link',post},'링크 미리보기 카드를 삽입했어요.')} onSettings={settings} onRegister={()=>setShowRegister(true)} onOpened={()=>void registerOpened()} onImport={()=>fileInput.current?.click()} onDemo={()=>void seedDemo()}/></div>
    {tab==='photos'&&<>
     <PhotoAiControls snapshot={snapshot} busy={busy} onApply={execute} onReconnect={demo?undefined:()=>void openExtensionManager().catch(e=>notify(errorText(e),true))}/>
     <div className="section-title"><h2>사진 위치 정리</h2><PhotoUploadButton disabled={busy||!canEdit||!target} onUpload={files=>execute({type:'photo-add',targetId,placement,files,expected:{sessionId:snapshot!.sessionId,documentKey:snapshot!.documentKey,revision:snapshot!.revision}},'사진 '+files.length+'장을 네이버에 전달했어요. 업로드 완료를 기다려 주세요.')} onError={text=>notify(text,true)} onCancel={()=>notify('사진 선택을 취소했어요.')}/></div><p className="helper">위치를 선택하고 새 사진을 눌러 파일을 고르세요. 여러 사진은 개별 사진으로 순서대로 추가해요. 한 번에 20장·합계 20MB까지 선택할 수 있어요.</p>
@@ -182,9 +196,12 @@ export function App(){
    <div hidden={tab!=='schedule'}><SchedulePanel onReconnect={demo?undefined:()=>void openExtensionManager().catch(e=>notify(errorText(e),true))} snapshot={snapshot} preferences={db.settings.schedule} busy={busy} demo={demo} onApply={execute} onSave={schedule=>save(current=>({...current,settings:{...current.settings,schedule:{...(current.settings.schedule??DEFAULT_SCHEDULE),...schedule}}}))}/></div>
    {tab==='breaks'&&<>
     <h2>모바일 줄바꿈</h2><p className="subline">문구를 고치지 않고 읽기 좋은 간격으로 정리해요.</p>
+    <section className="break-guide" aria-label="줄바꿈 사용 순서"><h3>처음이라면 이렇게 해 보세요</h3><ol><li>일부만 정리하려면 네이버 본문을 드래그하고, 전체를 정리하려면 아래에서 <strong>일반 본문</strong>을 고르세요.</li><li><strong>변경 전후 미리보기</strong>를 눌러 ↵ 위치를 확인하세요.</li><li>미리보기에서 <strong>선택한 부분에 적용</strong>을 누르면 본문에 반영돼요.</li></ol></section>
     <RulesEditor rules={db.settings.rules} canReflow={demo} onChange={patch=>save(current=>({...current,settings:{...current.settings,rules:{...current.settings.rules,...patch}}}))}/>
     <div className="excluded"><h4>자동 제외</h4><div className="keyword-chips">{['소제목','사진 · 캡션','표 · 목록','인용구 · 코드','링크 카드'].map(text=><span key={text}>{text}</span>)}</div></div>
     <BreakExample rules={db.settings.rules}/>
+    <button className="text-btn" onClick={()=>void openShortcuts().catch(e=>notify(errorText(e),true))}><Keyboard size={14}/>줄바꿈 단축키 지정</button><p className="helper">설정 → 단축키에서 ‘줄바꿈’을 선택하고 같은 번호의 키 조합을 지정하세요.</p>
+    <p className="helper">변경할 줄바꿈이 없다고 나오면 적용 범위와 긴 문장 기준을 확인해 주세요. 기존 줄바꿈을 보존하면 이미 나눈 줄은 그대로 유지해요.</p>
    </>}
   </div>
   {!(editingPreset||showRegister||showSettings||plan||showRecovery)&&<EventNotice/>}
@@ -210,9 +227,9 @@ function RegisterDialog({ownBlog,onClose,onRegister,notify,onSettings}:{ownBlog:
 function SettingsDialog({onBlogChange,db,snapshot,onClose,save,notify,onImport,backup,replaceSettings,setReplaceSettings,clearBackup}:{onBlogChange:(mode:BlogChange,input:string)=>Promise<string>;db:Database;snapshot:Snapshot|null;onClose:()=>void;save:(update:(current:Database)=>Database)=>Promise<void>;notify:(s:string,error?:boolean)=>void;onImport:()=>void;backup:Backup|null;replaceSettings:boolean;setReplaceSettings:(b:boolean)=>void;clearBackup:()=>void}){
  const [page,setPage]=useState<'blog'|'shortcuts'|'rules'|'backup'>(backup?'backup':'blog'),[include,setInclude]=useState({presets:true,rules:true,posts:true});
  useEffect(()=>{if(backup)setPage('backup');},[backup]);
- return <Modal title="설정" wide onClose={onClose}><div className="settings-layout"><nav className="settings-nav">{([{key:'blog',name:'내 블로그',icon:BookOpen},{key:'shortcuts',name:'프리셋 단축키',icon:Keyboard},{key:'rules',name:'줄바꿈 규칙',icon:WrapText},{key:'backup',name:'백업',icon:FileJson}] as const).map(item=><button key={item.key} className={page===item.key?'active':''} onClick={()=>setPage(item.key)}><item.icon size={17}/>{item.name}</button>)}</nav><div className="settings-content">
+ return <Modal title="설정" wide onClose={onClose}><div className="settings-layout"><nav className="settings-nav">{([{key:'blog',name:'내 블로그',icon:BookOpen},{key:'shortcuts',name:'단축키',icon:Keyboard},{key:'rules',name:'줄바꿈 규칙',icon:WrapText},{key:'backup',name:'백업',icon:FileJson}] as const).map(item=><button key={item.key} className={page===item.key?'active':''} onClick={()=>setPage(item.key)}><item.icon size={17}/>{item.name}</button>)}</nav><div className="settings-content">
  {page==='blog'&&<BlogSettings savedUrl={db.settings.blogUrl} blogUrls={registeredBlogs(db.settings)} onSelect={async url=>{await onBlogChange('select',url);}} onRemove={async url=>{await onBlogChange('remove',url);}} postCount={db.posts.filter(p=>!db.settings.blogUrl||p.blogId===db.settings.blogUrl.split('/').at(-1)).length} connected={!!snapshot?.editable} onSave={input=>onBlogChange('add',input)}/> }
- {page==='shortcuts'&&<><h3>프리셋 단축키</h3><p>단축키마다 실행할 프리셋을 연결하세요.</p><ShortcutPresets presets={db.presets} bindings={db.settings.shortcutPresets} onChange={(slot,presetId)=>void save(current=>({...current,settings:{...current.settings,shortcutPresets:{...current.settings.shortcutPresets,[slot]:presetId}}})).catch(()=>{})}/><button className="outline-green" onClick={()=>void openShortcuts().catch(e=>notify(errorText(e),true))}><Keyboard size={16}/>크롬에서 키 조합 지정<ExternalLink size={14}/></button><Notice>본문에서 글자를 선택하고 지정한 단축키를 누르세요. 인용구 프리셋은 클릭한 문단 또는 드래그한 문단 전체에 적용해요.</Notice></>}
+ {page==='shortcuts'&&<><h3>단축키</h3><p>실행할 기능을 연결하고 등록된 키 조합을 확인하세요.</p><ShortcutPresets presets={db.presets} bindings={db.settings.shortcutPresets} onChange={(slot,presetId)=>void save(current=>({...current,settings:{...current.settings,shortcutPresets:{...current.settings.shortcutPresets,[slot]:presetId}}})).catch(()=>{})}/><button className="outline-green" onClick={()=>void openShortcuts().catch(e=>notify(errorText(e),true))}><Keyboard size={16}/>키 조합 설정<ExternalLink size={14}/></button><Notice>서식은 글자를 선택하고, 인용구는 문단을 클릭하거나 드래그해 사용하세요. 줄바꿈은 현재 적용 범위와 규칙을 사용해요.</Notice></>}
  {page==='rules'&&<><h3>기본 줄바꿈 규칙</h3><RulesEditor rules={db.settings.rules} canReflow={!isExtension()} onChange={patch=>save(current=>({...current,settings:{...current.settings,rules:{...current.settings.rules,...patch}}}))}/><Notice>소제목·인용구·사진·표 등은 정리에서 제외해요.</Notice></>}
  {page==='backup'&&<><h3>백업 내보내기</h3><p>설정과 내 글 자료를 JSON 파일로 저장해요.</p><div className="backup-checkboxes">{([{key:'presets',label:'서식 프리셋'},{key:'rules',label:'설정 · 줄바꿈 · 예약 시간'},{key:'posts',label:'내 글 자료'}] as const).map(item=><label key={item.key}><input type="checkbox" checked={include[item.key]} onChange={e=>setInclude({...include,[item.key]:e.target.checked})}/>{item.label}</label>)}</div><button className="primary" disabled={!Object.values(include).some(Boolean)} onClick={()=>download('geulbugi-backup-'+new Date().toISOString().slice(0,10)+'.json',exportBackup(db,include))}><Download size={16}/>백업 파일 내보내기</button><hr/><h3>백업 가져오기</h3><button className="file-picker" onClick={onImport}><FileJson size={25}/><b>백업 파일 선택</b><span>JSON · 최대 20MB</span></button>{backup&&<div className="import-preview"><div className="section-title"><h4>가져오기 미리보기</h4><button className="icon-btn" aria-label="백업 미리보기 취소" onClick={clearBackup}><X size={16}/></button></div><div className="import-counts"><span>프리셋<strong>{backup.presets?.length??0}개</strong></span><span>설정<strong>{backup.settings?1:0}세트</strong></span><span>게시글<strong>{backup.posts?.length??0}개</strong></span></div><label><input type="radio" checked={!replaceSettings} onChange={()=>setReplaceSettings(false)}/>기존 설정 유지 · 새 프리셋만 추가</label><label><input type="radio" checked={replaceSettings} onChange={()=>setReplaceSettings(true)}/>가져온 설정과 프리셋으로 바꾸기</label><p className="helper">같은 게시글은 마지막 수집 시각을 비교해 갱신해요.</p><button className="primary full" onClick={async()=>{try{await save(current=>importBackup(current,backup,replaceSettings));clearBackup();notify('선택한 백업 자료를 가져왔어요.');}catch(e){notify(errorText(e),true);}}}>선택한 자료 가져오기</button></div>}<p className="helper"><ShieldCheck size={14}/>비밀번호·쿠키·세션 정보는 백업에 포함하지 않아요.</p></>}
  </div></div><footer className="modal-footer"><small>설정은 이 PC에 자동 저장돼요. <a href={privacyUrl()} target="_blank" rel="noopener noreferrer">개인정보처리방침</a></small><button className="secondary" onClick={onClose}>닫기</button></footer></Modal>;

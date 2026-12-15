@@ -16,7 +16,7 @@ describe('linebreak rule intents during delayed persistence',()=>{
  it('defaults to clause-first wrapping and sends only the chosen mode when switched',async()=>{
   const rules=defaultDatabase().settings.rules,change=vi.fn();
   await act(async()=>root.render(<RulesEditor rules={rules} onChange={change}/>));
-  expect(host.querySelector<HTMLSelectElement>('#long-mode')!.value).toBe('meaning');expect(host.textContent).toContain('안전한 경계가 없으면 문장을 유지');
+  expect(host.querySelector<HTMLSelectElement>('#long-mode')!.value).toBe('meaning');expect(host.textContent).toContain('안전한 경계가 없으면 더 길게 유지');
   await set('#long-mode','length');expect(change).toHaveBeenCalledExactlyOnceWith({longMode:'length'});
  });
  it('keeps every field when several controls change before persisted props return',async()=>{

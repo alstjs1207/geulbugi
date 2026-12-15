@@ -6,12 +6,15 @@ const fail=message=>{throw new Error(message);};
 if(manifest.manifest_version!==3)fail('Manifest V3 required');
 if(JSON.stringify([...manifest.permissions].sort())!==JSON.stringify(['sidePanel','storage']))fail('Unexpected or missing permission');
 if(JSON.stringify([...manifest.host_permissions].sort())!==JSON.stringify(['https://blog.naver.com/*','https://m.blog.naver.com/*']))fail('Unexpected host permission');
-if(manifest.commands['apply-preset-4']?.description!=='서식 단축키 4 적용')fail('Quote shortcut slot missing');
+for(let slot=1;slot<=8;slot++)if(manifest.commands['apply-preset-'+slot]?.description!=='단축키 '+slot+' 적용')fail('Shortcut slot missing: '+slot);
+if(Object.keys(manifest.commands).length!==8)fail('Expected 8 shared shortcut slots');
 const pkg=JSON.parse(await readFile('package.json','utf8'));
 if(pkg.version!==manifest.version)fail('Package and manifest versions differ');
 if(manifest.name!=='글부기 - 네이버 블로그 편집 도우미'||manifest.short_name!=='글부기'||manifest.action.default_title!=='글부기 열기')fail('Product branding differs from the approved name');
 if(!manifest.description||manifest.description.length>132)fail('Invalid store description');
 if(manifest.content_scripts.some(script=>script.matches.some(match=>match!=='https://blog.naver.com/*')))fail('Unexpected content script host');
+const categoryObservers=manifest.content_scripts.filter(script=>script.world==='MAIN');
+if(categoryObservers.length!==1||categoryObservers[0].js?.join(',')!=='category-observer.js'||categoryObservers[0].run_at!=='document_start'||categoryObservers[0].all_frames!==true)fail('Native category observer must run in each writing frame before native reads');
 const files=[manifest.background.service_worker,manifest.side_panel.default_path,manifest.options_page,...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),'privacy.html','THIRD_PARTY_NOTICES.txt','LICENSE'];
 for(const file of files){if(file.startsWith('/')||file.includes('..'))fail('Unsafe package path');await access(resolve(root,file));}
 for(const file of ['sidepanel.html','options.html']){
@@ -30,7 +33,9 @@ for(const name of ['react','react-dom','scheduler','lucide-react'])if(!notices.i
 const panel=await readFile(resolve(root,manifest.side_panel.default_path),'utf8');
 const panelScripts=[...panel.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)].map(match=>match[1].replace(/^\//,''));
 const panelCode=(await Promise.all(panelScripts.map(file=>readFile(resolve(root,file),'utf8')))).join('\n');
-for(const marker of ['blogUrls','블로그를 최대 3개 등록','사용할 블로그'])if(!panelCode.includes(marker))fail('Missing multi-blog feature in built panel: '+marker);
+for(const marker of ['blogUrls','blog-address-input','블로그 아이디','사용할 블로그'])if(!panelCode.includes(marker))fail('Missing multi-blog feature in built panel: '+marker);
+const categoryCode=await readFile(resolve(root,'category-observer.js'),'utf8');
+for(const marker of ['RabbitTempPostRead.naver','PostWriteFormManagerOptions.naver','geulbugi-editor-category'])if(!categoryCode.includes(marker))fail('Missing draft category observer in package: '+marker);
 // Confirm the 128px icon has real alpha padding and 96px artwork, not an
 // opaque 128px square that violates the store's icon sizing guidance.
 const icon=await readFile(resolve(root,manifest.icons['128']));

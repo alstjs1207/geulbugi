@@ -209,3 +209,95 @@ describe('registration-free own posts panel', () => {
   expect(host.querySelector('details')?.open).toBe(false); await click('블로그 주소 설정'); expect(props.onSettings).toHaveBeenCalledTimes(1); expect(search).not.toHaveBeenCalled();
  });
 });
+
+describe('saved cards, recent continuation and editor categories',()=>{
+ const recentResult=(count:number,more=true)=>({blogUrl:ownBlog,posts:result('',1,Array.from({length:count},(_,i)=>String(10100-i))).posts.map(p=>({...p,publishedLabel:''})),cursor:{categoryNo:'0',nextPage:count+1,remaining:[],hasMore:more}});
+ it('appends ten recent posts once, keeps the first ten on failure and retries the same cursor',async()=>{
+  const first=recentResult(10),second=recentResult(20,false);
+  recent.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('다음 묶음 실패')).mockResolvedValueOnce(second);
+  await act(async()=>root.render(<OwnPostsPanel {...baseProps()}/>));
+  await click('최근 글 더 보기 · 10개씩');expect(host.querySelectorAll('article')).toHaveLength(10);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('다음 묶음 실패');
+  await click('다시 시도');expect(host.querySelectorAll('article')).toHaveLength(20);
+  expect(recent.mock.calls.slice(1)).toEqual([[ownBlog,'0',first],[ownBlog,'0',first]]);
+  expect(button('최근 글 더 보기 · 10개씩')).toBeUndefined();
+ });
+ it('ignores an in-flight continuation after category selection and blocks double clicks',async()=>{
+  const first=recentResult(10);let finish!:(r:ReturnType<typeof recentResult>)=>void;
+  recent.mockResolvedValueOnce(first).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue({blogUrl:ownBlog,posts:[]});
+  vi.mocked(loadBlogCategories).mockResolvedValue([{id:'9',name:'다른 분류',depth:0}]);
+  await act(async()=>root.render(<OwnPostsPanel {...baseProps()}/>));
+  await act(async()=>{button('최근 글 더 보기 · 10개씩').click();button('최근 글 더 보기 · 10개씩').click();});
+  expect(recent).toHaveBeenCalledTimes(2);
+  await act(async()=>{const select=host.querySelector<HTMLSelectElement>('[aria-label="내 글 카테고리"]')!;select.value='9';select.dispatchEvent(new Event('change',{bubbles:true}));});
+  await act(async()=>finish(recentResult(20)));
+  expect(host.querySelectorAll('article')).toHaveLength(0);expect(recent).toHaveBeenLastCalledWith(ownBlog,'9');
+ });
+ it('saves without an editor cursor, marks success only after persistence, and prevents duplicate saves',async()=>{
+  let finish!:()=>void;const onSave=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));
+  recent.mockResolvedValue({blogUrl:ownBlog,posts:[{...result().posts[0],publishedLabel:''}]});
+  await act(async()=>root.render(<OwnPostsPanel {...baseProps()} canInsert={false} onSave={onSave}/>));
+  await act(async()=>{button('저장').click();button('저장').click();});
+  expect(onSave).toHaveBeenCalledTimes(1);expect(button('저장 중').disabled).toBe(true);expect(button('저장됨')).toBeUndefined();
+  await act(async()=>finish());expect(button('저장됨').disabled).toBe(true);
+ });
+ it('allows retry after a failed card save and also saves keyword results',async()=>{
+  const onSave=vi.fn().mockRejectedValueOnce(new Error('디스크 저장 실패')).mockResolvedValue(undefined);
+  search.mockResolvedValue(result());
+  await act(async()=>root.render(<OwnPostsPanel {...baseProps()} onSave={onSave}/>));await click('연애');await click('저장');
+  expect(host.querySelector('article [role="alert"]')?.textContent).toContain('디스크 저장 실패');expect(button('저장됨')).toBeUndefined();
+  await click('저장 다시 시도');expect(button('저장됨').disabled).toBe(true);expect(onSave).toHaveBeenCalledTimes(2);
+ });
+ it('shows an already saved URL without overwriting its richer data',async()=>{
+  const post=result().posts[0],onSave=vi.fn();
+  recent.mockResolvedValue({blogUrl:ownBlog,posts:[{...post,publishedLabel:''}]});
+  await act(async()=>root.render(<OwnPostsPanel {...baseProps()} posts={[{...post,tags:['수동 태그'],excerpt:'보존할 발췌'}]} onSave={onSave}/>));
+  expect(button('저장됨').disabled).toBe(true);expect(onSave).not.toHaveBeenCalled();
+ });
+ it('follows the editor category and respects a manual override until follow is enabled again',async()=>{
+  vi.mocked(loadBlogCategories).mockResolvedValue([{id:'13',name:'건강심리',depth:0},{id:'9',name:'다른 분류',depth:0}]);
+  const props={...baseProps(),editorSessionId:'writer',editorCategory:{blogUrl:ownBlog,id:'13',name:'건강심리'}};
+  await act(async()=>root.render(<OwnPostsPanel {...props}/>));expect(recent).toHaveBeenLastCalledWith(ownBlog,'13');
+  const select=()=>host.querySelector<HTMLSelectElement>('[aria-label="내 글 카테고리"]')!;
+  await act(async()=>{select().value='9';select().dispatchEvent(new Event('change',{bubbles:true}));});
+  expect(select().value).toBe('9');
+  await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={{blogUrl:ownBlog,id:'13',name:'다시 선택된 분류'}}/>));expect(select().value).toBe('9');
+  await act(async()=>host.querySelector<HTMLInputElement>('.category-follow input')!.click());expect(select().value).toBe('13');
+  await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={undefined}/>));expect(select().value).toBe('0');
+  await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={{blogUrl:'https://blog.naver.com/foreign_blog',id:'9'}}/>));expect(select().value).toBe('0');
+ });
+ it('does not cancel keyword search or leave saved posts when the editor category changes',async()=>{
+  const props={...baseProps(),posts:demoPosts,editorCategory:{blogUrl:ownBlog,id:'13',name:'건강심리'}};
+  search.mockResolvedValue(result());
+  await act(async()=>root.render(<OwnPostsPanel {...props}/>));await click('연애');const calls=recent.mock.calls.length;
+  await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={{blogUrl:ownBlog,id:'9',name:'다른 분류'}}/>));
+  expect(host.textContent).toContain('전체 카테고리 검색');expect(recent).toHaveBeenCalledTimes(calls);
+  await click('최근 글 보기');expect(recent).toHaveBeenLastCalledWith(ownBlog,'9');
+  await click('저장한 글');
+  await act(async()=>root.render(<OwnPostsPanel {...props}/>));expect(button('저장한 글').getAttribute('aria-pressed')).toBe('true');
+ });
+});
+
+it('preserves a manual category through a temporary disconnect and resets it for a new writer session',async()=>{
+ vi.mocked(loadBlogCategories).mockResolvedValue([{id:'13',name:'건강심리',depth:0},{id:'9',name:'다른 분류',depth:0}]);
+ const props={...baseProps(),editorSessionId:'writer-a',editorCategory:{blogUrl:ownBlog,id:'13'}};
+ await act(async()=>root.render(<OwnPostsPanel {...props}/>));
+ const select=()=>host.querySelector<HTMLSelectElement>('[aria-label="내 글 카테고리"]')!;
+ await act(async()=>{select().value='9';select().dispatchEvent(new Event('change',{bubbles:true}));});
+ await act(async()=>root.render(<OwnPostsPanel {...props} editorSessionId={undefined} editorCategory={undefined}/>));
+ await act(async()=>root.render(<OwnPostsPanel {...props}/>));expect(select().value).toBe('9');
+ await act(async()=>root.render(<OwnPostsPanel {...props} editorSessionId="writer-b"/>));expect(select().value).toBe('13');
+});
+
+it('waits for native draft category loading without querying all categories or interrupting saved posts',async()=>{
+ const props={...baseProps(),editorCategory:{blogUrl:ownBlog,id:'13',name:'건강심리'}};
+ await act(async()=>root.render(<OwnPostsPanel {...props}/>));expect(recent).toHaveBeenLastCalledWith(ownBlog,'13');
+ const calls=recent.mock.calls.length;
+ await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={undefined} editorCategoryLoading/>));
+ expect(recent).toHaveBeenCalledTimes(calls);expect(host.textContent).toContain('불러오는 원고의 카테고리를 확인하고 있어요.');
+ await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={{blogUrl:ownBlog,id:'9',name:'복원 분류'}} editorCategoryLoading={false}/>));
+ expect(recent).toHaveBeenLastCalledWith(ownBlog,'9');
+ await click('저장한 글');const savedCalls=recent.mock.calls.length;
+ await act(async()=>root.render(<OwnPostsPanel {...props} editorCategory={undefined} editorCategoryLoading/>));
+ expect(button('저장한 글').getAttribute('aria-pressed')).toBe('true');expect(recent).toHaveBeenCalledTimes(savedCalls);
+});

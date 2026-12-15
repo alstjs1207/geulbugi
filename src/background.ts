@@ -1,7 +1,9 @@
 import {prepareEditorRecovery,reloadSavedEditor} from './platform/editor-recovery';
-import { loadDatabase, loadShortcutConfiguration, commitDatabaseDiff } from './platform/storage';
+import { loadDatabase, loadShortcutConfiguration, commitDatabaseDiff, migrateLinebreakDefault } from './platform/storage';
 import { canonicalPost, normalizeBlog, validatePost } from './core/security';
-import type { EditorRequest, EditorResponse } from './core/types';
+import type { BreakRules, EditorRequest, EditorResponse } from './core/types';
+import {buildBreakPlan} from './core/linebreak';
+import {LINEBREAK_SHORTCUT} from './core/shortcuts';
 import { normalizeBlogSearchRequest } from './core/blog-search';
 import { recentBlogUrl } from './core/blog-recent';
 import { normalizeCategoryNo } from './core/blog-categories';
@@ -18,7 +20,8 @@ async function uncertainSnapshot(tabId:number,response:EditorResponse):Promise<E
  if(saved.sessionId!==response.snapshot.sessionId){await chrome.storage.session.remove(key);return response;}
  return {...response,snapshot:{...response.snapshot,issue:response.snapshot.issue??saved.error,canUndo:false}};
 }
-async function sendToEditor(request:EditorRequest,windowId?:number,commandTab?:chrome.tabs.Tab):Promise<EditorResponse>{
+type RoutedRequest=EditorRequest|{type:'linebreak-shortcut';rules:BreakRules};
+async function sendToEditor(request:RoutedRequest,windowId?:number,commandTab?:chrome.tabs.Tab):Promise<EditorResponse>{
  // Commands carry the tab where the key was pressed. A storage read can yield
  // long enough for a different tab/window to become active before dispatch.
  const tab=commandTab??await activeTab(windowId);
@@ -31,12 +34,30 @@ async function sendToEditor(request:EditorRequest,windowId?:number,commandTab?:c
  let failure='편집기와 연결되지 않았어요. 네이버 글쓰기 탭을 새로고침해 주세요.';
  for(const frame of candidates){
   let dispatched=false,sessionId:string|undefined;
+  let editorRequest:EditorRequest|undefined=request.type==='linebreak-shortcut'?undefined:request;
   try{
    // Reloading a draft replaces its frame. A read-only probe can skip a stale
    // registration without risking a duplicate edit in another frame.
-   if(mutation){const probe=await chrome.tabs.sendMessage(tab.id!,{type:'EDITOR',request:{type:'snapshot'}},{frameId:frame.id});if(!probe?.ok||!probe.snapshot?.editable)continue;sessionId=probe.snapshot.sessionId;const guarded=await uncertainSnapshot(tab.id!,probe);if(guarded.ok&&guarded.snapshot.issue)return {ok:false,error:guarded.snapshot.issue,recoveryRequired:true};if(request.type==='photo-ai-on'&&!supportsPhotoAi(probe.snapshot)){failure=PHOTO_AI_RECONNECT;continue;}if(request.type==='publish-time'&&!supportsPublishTime(probe.snapshot)){failure=PUBLISH_TIME_RECONNECT;continue;}}
+   if(mutation){
+    const probe=await chrome.tabs.sendMessage(tab.id!,{type:'EDITOR',request:{type:'snapshot'}},{frameId:frame.id});
+    if(!probe?.ok||!probe.snapshot?.editable)continue;
+    sessionId=probe.snapshot.sessionId;
+    const guarded=await uncertainSnapshot(tab.id!,probe);
+    if(guarded.ok&&guarded.snapshot.issue)return {ok:false,error:guarded.snapshot.issue,recoveryRequired:true};
+    if(request.type==='photo-ai-on'&&!supportsPhotoAi(probe.snapshot)){failure=PHOTO_AI_RECONNECT;continue;}
+    if(request.type==='publish-time'&&!supportsPublishTime(probe.snapshot)){failure=PUBLISH_TIME_RECONNECT;continue;}
+    if(request.type==='linebreak-shortcut'){
+     try{
+      if(request.rules.reflow)throw new Error('선택 범위 다시 정리를 해제해 주세요. 이 편집기에서는 기존 줄을 유지하면서 줄바꿈을 추가해요.');
+      const plan=buildBreakPlan(probe.snapshot,request.rules);
+      if(!plan.changes.length)return {ok:true,snapshot:probe.snapshot,unchanged:true};
+      editorRequest={type:'linebreak',plan};
+     }catch(error){return {ok:false,error:error instanceof Error?error.message:String(error)};}
+    }
+   }
+   if(!editorRequest)throw new Error('줄바꿈 요청을 준비하지 못했어요.');
    dispatched=mutation;
-   const response=await chrome.tabs.sendMessage(tab.id!,{type:'EDITOR',request},{frameId:frame.id});if(response?.ok)return uncertainSnapshot(tab.id!,response);if(response?.error){failure=request.type==='photo-ai-on'&&isUnsupportedEditorRequest(response.error)?PHOTO_AI_RECONNECT:request.type==='publish-time'&&isUnsupportedEditorRequest(response.error)?PUBLISH_TIME_RECONNECT:response.error;if(mutation)return {...response,error:failure};}
+   const response=await chrome.tabs.sendMessage(tab.id!,{type:'EDITOR',request:editorRequest},{frameId:frame.id});if(response?.ok)return uncertainSnapshot(tab.id!,response);if(response?.error){failure=request.type==='photo-ai-on'&&isUnsupportedEditorRequest(response.error)?PHOTO_AI_RECONNECT:request.type==='publish-time'&&isUnsupportedEditorRequest(response.error)?PUBLISH_TIME_RECONNECT:response.error;if(mutation)return {...response,error:failure};}
    if(mutation){const error='편집기 응답을 확인하지 못했어요. 복구 안내에서 본문을 확인하고 임시저장해 주세요.';if(sessionId)await chrome.storage.session.set({[uncertainKey(tab.id!)]:{sessionId,error}});return {ok:false,error,recoveryRequired:true};}
   }catch{if(dispatched){const error='작업 중 연결이 끊겼어요. 복구 안내에서 본문을 확인하고 임시저장해 주세요.';if(sessionId)try{await chrome.storage.session.set({[uncertainKey(tab.id!)]:{sessionId,error}});}catch{}return {ok:false,error,recoveryRequired:true};}}
  }
@@ -49,7 +70,7 @@ async function readForRecovery(tabId:number){
  for(const frame of [...frames].reverse().filter(frame=>frame.editable))try{const result=await chrome.tabs.sendMessage(tabId,{type:'EDITOR',request:{type:'snapshot'}},{frameId:frame.id});if(result?.ok&&result.snapshot?.editable)return result.snapshot;}catch{}
  return null;
 }
-chrome.runtime.onInstalled.addListener(()=>{void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});});
+chrome.runtime.onInstalled.addListener(()=>{void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});void migrateLinebreakDefault().catch(error=>console.error('줄바꿈 기본 설정 전환 실패',error));});
 void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
 chrome.tabs.onRemoved.addListener((id,info)=>{void chrome.storage.session.remove(['frames:'+id,uncertainKey(id)]);const key='recovery:'+info.windowId;void chrome.storage.session.get(key).then(saved=>{const target=saved[key] as {tabId?:number}|undefined;if(target?.tabId===id)return chrome.storage.session.remove(key);}).catch(()=>{});});
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
@@ -114,6 +135,17 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
 });
 chrome.commands.onCommand.addListener(async (command,tab)=>{
  if(!/^apply-preset-[1-8]$/.test(command))return;
- const db=await loadShortcutConfiguration(),id=db.settings.shortcutPresets[command.split('-').at(-1)!],preset=db.presets.find(p=>p.id===id);
+ const db=await loadShortcutConfiguration(),id=db.settings.shortcutPresets[command.split('-').at(-1)!];
+ if(id===LINEBREAK_SHORTCUT){
+  let target=tab;
+  let response:EditorResponse;
+  try{
+   target??=await activeTab();
+   response=await sendToEditor({type:'linebreak-shortcut',rules:db.settings.rules},undefined,target);
+  }catch(error){response={ok:false,error:error instanceof Error?error.message:String(error)};}
+  await chrome.runtime.sendMessage({type:'SHORTCUT_RESULT',feature:'linebreak',response,...(target?.windowId!==undefined?{windowId:target.windowId}:{})}).catch(()=>{});
+  return;
+ }
+ const preset=db.presets.find(p=>p.id===id);
  if(!preset)return;try{const response=await sendToEditor({type:'format',preset},undefined,tab);await chrome.runtime.sendMessage({type:'SHORTCUT_RESULT',response,...(tab?{windowId:tab.windowId}:{})});}catch{}
 });

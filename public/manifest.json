@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "글부기 - 네이버 블로그 편집 도우미",
   "short_name": "글부기",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "서식·인용구, 내 글 검색과 미리보기, 사진 위치, 줄바꿈, 예약 발행 시간을 관리합니다.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -40,6 +40,17 @@
         "https://blog.naver.com/*"
       ],
       "js": [
+        "category-observer.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://blog.naver.com/*"
+      ],
+      "js": [
         "content.js"
       ],
       "run_at": "document_idle",
@@ -48,28 +59,28 @@
   ],
   "commands": {
     "apply-preset-1": {
-      "description": "서식 단축키 1 적용"
+      "description": "단축키 1 적용"
     },
     "apply-preset-2": {
-      "description": "서식 단축키 2 적용"
+      "description": "단축키 2 적용"
     },
     "apply-preset-3": {
-      "description": "서식 단축키 3 적용"
+      "description": "단축키 3 적용"
     },
     "apply-preset-4": {
-      "description": "서식 단축키 4 적용"
+      "description": "단축키 4 적용"
     },
     "apply-preset-5": {
-      "description": "서식 단축키 5 적용"
+      "description": "단축키 5 적용"
     },
     "apply-preset-6": {
-      "description": "서식 단축키 6 적용"
+      "description": "단축키 6 적용"
     },
     "apply-preset-7": {
-      "description": "서식 단축키 7 적용"
+      "description": "단축키 7 적용"
     },
     "apply-preset-8": {
-      "description": "서식 단축키 8 적용"
+      "description": "단축키 8 적용"
     }
   },
   "content_security_policy": {
