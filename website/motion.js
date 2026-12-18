@@ -62,7 +62,7 @@ export function initMotion() {
   initialized = true;
   // A deep link should land immediately on its requested content.
   if (!location.hash && !preference.matches) {
-    const heroParts = ['.hero .eyebrow-pill', '.hero h1', '.hero-description', '.hero-actions', '.compatibility', '.hero-ai-preview'];
+    const heroParts = ['.hero .eyebrow-pill', '.hero h1', '.hero-description', '.hero-actions', '.compatibility', '.hero-art'];
     heroParts.forEach((selector, index) => {
       const element = document.querySelector(selector);
       if (element) reveal(element, Math.min(index * 65, 260));

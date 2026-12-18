@@ -33,10 +33,18 @@ kbd{font-family:inherit;font-size:12px;font-weight:600;line-height:1.4}
 .hero-actions{flex-wrap:wrap}
 .hero .compatibility{display:block;line-height:1.8}
 .hero .compatibility a{text-decoration:underline;text-underline-offset:3px}
-.hero-ai-preview{display:grid;justify-items:center;gap:12px;width:min(100%,400px);justify-self:center;margin:0;padding:22px 20px 16px;background:#edf2e6;border:1px solid #dce5d5;border-radius:22px}
-.hero-ai-preview img{display:block;width:min(100%,268px);height:auto;border:1px solid #dfe8dd;border-radius:12px;background:white;box-shadow:0 12px 30px #1d382318}
-.hero-ai-preview figcaption{font-size:11px;line-height:1.6;color:#536653;text-align:center}
+.hero-art>img{width:min(100%,490px);height:auto;transform:none}
+.ai-feature-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:clamp(24px,4vw,60px);max-width:940px;margin:28px auto 0}
+.ai-feature-layout .update-grid{grid-template-columns:1fr;margin-top:0;gap:14px}
+.ai-preview{display:grid;justify-items:center;gap:12px;width:min(100%,400px);justify-self:center;margin:0;padding:22px 20px 16px;background:#edf2e6;border:1px solid #dce5d5;border-radius:22px}
+.ai-preview img{display:block;width:min(100%,268px);height:auto;border:1px solid #dfe8dd;border-radius:12px;background:white;box-shadow:0 12px 30px #1d382318}
+.ai-preview figcaption{font-size:11px;line-height:1.6;color:#536653;text-align:center}
 .release-update{padding-top:14px}
 .release-update+.product{margin-top:48px}
-@media(max-width:800px){.hero-ai-preview{padding:16px 14px 13px}.hero-ai-preview img{width:min(100%,235px)}}
-@media(max-width:580px){.hero-ai-preview{margin:26px auto 0}.release-update+.product{margin-top:32px}}
+@media(max-width:800px){.ai-preview{padding:16px 14px 13px}.ai-preview img{width:min(100%,235px)}}
+@media(max-width:580px){
+ .hero-art{display:flex;min-height:0;margin:-12px auto -8px}
+ .hero-art>img{width:min(100%,290px)}
+ .ai-feature-layout{grid-template-columns:1fr;margin-top:22px}
+ .release-update+.product{margin-top:32px}
+}
