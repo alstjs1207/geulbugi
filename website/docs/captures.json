@@ -14,6 +14,15 @@
     "sha256": "d74c10d7faad0c3158f0dd6bc665551ae222dff037fc3c2adac545497220eb4f",
     "scope": "Built extension panel running in Chromium with example inputs, a mock editor and mock account status. No real account or personal draft used."
   },
+  "aiWritingGallery": {
+    "file": "assets/screenshots/ai-writing-wide.webp",
+    "capturedAt": "2026-12-18",
+    "productVersion": "2.0.0",
+    "width": 1372,
+    "height": 792,
+    "sha256": "f2fdf95d28b91b12680fcc6602de5966538043b6f1e1f558b4deb307460fb3f4",
+    "scope": "Built 2.0.0 demo editor and extension panel captured side by side in Chromium with example inputs and simulated account status."
+  },
   "assets": [
     {
       "file": "assets/screenshots/format-detail.png",
