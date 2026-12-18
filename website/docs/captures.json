@@ -5,6 +5,15 @@
   "sourceUrl": "http://127.0.0.1:5178/",
   "method": "Ego Browser PNG screenshot; native UI buttons used; CSS-pixel clip of existing workspace or modal. No generated UI, no content substitution.",
   "scope": "Running local example document, not a live Naver editor or personal draft.",
+  "aiWritingPreview": {
+    "file": "assets/screenshots/ai-writing.webp",
+    "capturedAt": "2026-12-18",
+    "productVersion": "2.0.0",
+    "width": 860,
+    "height": 2000,
+    "sha256": "d74c10d7faad0c3158f0dd6bc665551ae222dff037fc3c2adac545497220eb4f",
+    "scope": "Built extension panel running in Chromium with example inputs, a mock editor and mock account status. No real account or personal draft used."
+  },
   "assets": [
     {
       "file": "assets/screenshots/format-detail.png",
