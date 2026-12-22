@@ -71,6 +71,99 @@ function nativeEditor(rerender=false){
 }
 const logical=(blocks:ReturnType<DemoEditor['snapshot']>['blocks'])=>blocks.map(block=>(block.text==='\n'?'':block.text).replace(/\u00a0/g,' ')+'\n').join('');
 describe('native Enter results match preview insertion positions',()=>{
+ it('completes a 22-paragraph body plan when the 17th cursor coordinates move after the first click',async()=>{
+  vi.useFakeTimers();
+  const editor=nativeEditor(),body=document.querySelector<HTMLElement>('[contenteditable]')!;
+  const reported='한꺼번에 바꾸기보다 음료 한 잔, 밥 한 그릇부터 천천히 바꿔보는 게 부담이 덜할 거예요.';
+  body.innerHTML=Array.from({length:22},(_,i)=>{
+   const value=i===16?reported:`검증 문단 ${i+1}번의 순서를 먼저 확인하고, 화면 아래에 있는 나머지 줄도 차분하게 확인하기`;
+   return `<p id="SE-check-${i}" class="se-text-paragraph" style="text-align:center">${value}</p>`;
+  }).join('');
+  const buffer=document.createElement('iframe');buffer.id='input_buffer_linebreak';document.body.append(buffer);
+  const nativeDoc=buffer.contentDocument!,nativeSelection=buffer.contentWindow!.getSelection()!;
+  nativeDoc.body.setAttribute('contenteditable','true');
+  const nativeCaret=nativeDoc.createRange();nativeCaret.setStart(nativeDoc.body,0);nativeCaret.collapse(true);nativeSelection.addRange(nativeCaret);
+  document.body.insertAdjacentHTML('beforeend','<div class="se-selection"><div class="se-caret" style="left:0px;top:0px;height:15px"></div></div>');
+  const caret=document.querySelector<HTMLElement>('.se-caret')!;
+  const moving=body.querySelector<HTMLElement>('#SE-check-16')!;
+  let layoutShift=0;
+  const rowTop=(paragraph:Element)=>20+[...body.querySelectorAll<Element>('p')].indexOf(paragraph)*24+(paragraph===moving?layoutShift:0);
+  const originalRange=editor.reader.rangeAt.bind(editor.reader);
+  vi.spyOn(editor.reader,'rangeAt').mockImplementation((id,offset)=>{
+   const range=originalRange(id,offset),paragraph=editor.reader.elements.get(id)!;
+   range.getClientRects=()=>[{left:offset*10,top:rowTop(paragraph),height:15}] as unknown as DOMRectList;
+   return range;
+  });
+  for(const paragraph of body.querySelectorAll('p'))paragraph.scrollIntoView=vi.fn();
+  const OriginalMouseEvent=window.MouseEvent;
+  vi.spyOn(window,'MouseEvent').mockImplementation(function(type:string,init?:MouseEventInit){
+   return new OriginalMouseEvent(type,{...init,view:null});
+  });
+  const targetClicks:number[]=[];
+  let browserPoint:Range|null=null;
+  body.addEventListener('mousedown',event=>{
+   if((event.target as Element).closest('p')===moving&&targetClicks.length===0)layoutShift=32;
+  });
+  body.addEventListener('click',event=>{
+   const paragraph=(event.target as Element).closest('p');if(!paragraph)return;
+   if(paragraph===moving)targetClicks.push(event.clientY);
+   const top=rowTop(paragraph);if(event.clientY<top||event.clientY>=top+15)return;
+   const block=editor.reader.read().blocks.find(item=>editor.reader.elements.get(item.id)===paragraph)!;
+   const offset=Math.round(event.clientX/10),selection=window.getSelection()!;
+   browserPoint=editor.reader.rangeAt(block.id,offset);selection.removeAllRanges();selection.addRange(browserPoint);
+   caret.style.left=`${offset*10}px`;caret.style.top=`${top}px`;
+  });
+  Object.defineProperty(document,'caretRangeFromPoint',{configurable:true,value:()=>browserPoint});
+  try{
+   const before=await editor.snapshot(),plan=buildBreakPlan(before,{...defaultDatabase().settings.rules,scope:'body',sentences:2});
+   expect(plan.changes).toHaveLength(22);
+   expect(text(plan.changes[16].before)).toBe(reported);
+   const applying=editor.handle({type:'linebreak',plan});
+   await vi.runAllTimersAsync();
+   const result=await applying;
+   expect(result.ok,JSON.stringify({result,targetClicks})).toBe(true);if(!result.ok)return;
+   expect(targetClicks).toHaveLength(2);
+   expect(targetClicks[1]-targetClicks[0]).toBe(32);
+   const planned=before.blocks.map(block=>({...block,text:text(plan.changes.find(change=>change.blockId===block.id)?.paragraphAfter??block.runs)}));
+   expect(logical(result.snapshot.blocks)).toBe(logical(planned));
+   expect(await editor.handle({type:'undo'})).toMatchObject({ok:true,snapshot:{revision:before.revision}});
+  }finally{Reflect.deleteProperty(document,'caretRangeFromPoint');vi.useRealTimers();}
+ },25000);
+ it.each([1,2] as const)('fills gaps every %i sentence across existing paragraphs and restores them on undo',async sentences=>{
+  const editor=nativeEditor(true),body=document.querySelector('[contenteditable]')!;
+  body.innerHTML='<p id="SE-first" class="se-text-paragraph"><b>첫 문단이에요.</b></p><p id="SE-second" class="se-text-paragraph">다음 문단이에요.</p><p id="SE-third" class="se-text-paragraph">끝 문단이에요.</p>';
+  const before=await editor.snapshot(),rules={...defaultDatabase().settings.rules,scope:'body' as const,longLength:20,blankLines:1 as const,sentences};
+  const plan=buildBreakPlan(before,rules);
+  expect(plan.changes.map(change=>text(change.paragraphAfter!))).toEqual(sentences===1?['\n다음 문단이에요.','\n끝 문단이에요.']:['\n끝 문단이에요.']);
+  root=createRoot(host);
+  await act(async()=>root!.render(<BreakPreview changes={plan.changes} selected={new Set(plan.changes.map(change=>change.blockId))} onToggle={()=>{}}/>));
+  expect(host.textContent).toContain('문단 앞 빈 줄 1줄 추가');
+  const result=await editor.handle({type:'linebreak',plan});
+  expect(result.ok,JSON.stringify(result)).toBe(true);if(!result.ok)return;
+  expect(logical(result.snapshot.blocks)).toBe(sentences===1?'첫 문단이에요.\n\n다음 문단이에요.\n\n끝 문단이에요.\n':'첫 문단이에요.\n다음 문단이에요.\n\n끝 문단이에요.\n');
+  expect(result.snapshot.blocks[0].runs[0].marks.bold).toBe(true);
+  expect(buildBreakPlan(result.snapshot,rules).changes).toEqual([]);
+  expect(await editor.handle({type:'undo'})).toMatchObject({ok:true,snapshot:{revision:before.revision}});
+ });
+ it('fills only the gap between paragraphs covered by a dragged selection',async()=>{
+  const editor=nativeEditor(true),body=document.querySelector('[contenteditable]')!;
+  body.innerHTML=['앞쪽 원문.','첫 문단이에요.','둘째 문단이에요.','뒤쪽 원문.'].map((value,index)=>
+   `<p id="SE-selected-${index}" class="se-text-paragraph">${value}</p>`).join('');
+  const [,first,second]=editor.reader.read().blocks;
+  const range=editor.reader.rangeAt(first.id,2),end=editor.reader.rangeAt(second.id,4);
+  range.setEnd(end.startContainer,end.startOffset);
+  window.getSelection()!.removeAllRanges();window.getSelection()!.addRange(range);editor.reader.captureSelection();
+
+  const before=await editor.snapshot(),rules=defaultDatabase().settings.rules;
+  expect(before.selection).toMatchObject({valid:true,blockId:first.id,endBlockId:second.id,start:2,end:4});
+  const plan=buildBreakPlan(before,rules);
+  expect(plan.changes.map(change=>change.blockId)).toEqual([second.id]);
+  expect(text(plan.changes[0].paragraphAfter!)).toBe('\n둘째 문단이에요.');
+  const result=await editor.handle({type:'linebreak',plan});
+  expect(result.ok,JSON.stringify(result)).toBe(true);if(!result.ok)return;
+  expect(logical(result.snapshot.blocks)).toBe('앞쪽 원문.\n첫 문단이에요.\n\n둘째 문단이에요.\n뒤쪽 원문.\n');
+  expect(await editor.handle({type:'undo'})).toMatchObject({ok:true,snapshot:{revision:before.revision}});
+ });
  for(const longMode of ['meaning','length'] as const)for(const blankLines of [0,1,2] as const)it(`${longMode}, ${blankLines} blank lines: native apply and exact undo`,async()=>{
   const editor=nativeEditor(),before=await editor.snapshot(),plan=buildBreakPlan(before,{...defaultDatabase().settings.rules,scope:'body',longMode,longLength:24,blankLines});
   const expected=before.blocks.map(block=>{const change=plan.changes.find(change=>change.blockId===block.id);return {...block,text:change?text(change.paragraphAfter!):block.text};});
@@ -92,7 +185,8 @@ describe('settings example follows the same linebreak rules',()=>{
   root=createRoot(host);const rules={...defaultDatabase().settings.rules,longLength:120};
   await act(async()=>root!.render(<BreakExample rules={rules}/>));
   expect(host.querySelector('.break-preview-copy')!.textContent).toBe('주말에는 아이와 함께 숲길을 걸었어요. \n\n바람이 선선해서 산책하기 좋았고, 중간에 쉬어 갈 벤치도 많았어요.');
-  await act(async()=>root!.render(<BreakExample rules={{...rules,sentences:2}}/>));expect(host.querySelector('.break-preview-copy')!.textContent).not.toContain('\n');
+  await act(async()=>root!.render(<BreakExample rules={{...rules,sentences:2}}/>));
+  expect(host.querySelector('.break-preview-copy')!.textContent).toBe('주말에는 아이와 함께 숲길을 걸었어요. \n바람이 선선해서 산책하기 좋았고, 중간에 쉬어 갈 벤치도 많았어요.');
   await act(async()=>root!.render(<BreakExample rules={{...rules,blankLines:2}}/>));expect(host.querySelector('.break-preview-copy')!.textContent).toContain('\n\n\n');
   await act(async()=>root!.render(<BreakExample rules={{...rules,longMode:'length',longLength:10,blankLines:0}}/>));expect(host.querySelector('.break-preview-copy')!.textContent).toContain('주말에는 아이와 \n함께');
  });

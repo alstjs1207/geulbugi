@@ -36,3 +36,15 @@ export function readPostDocument(doc:Document,identity:Pick<Post,'blogId'|'postI
  dates.push(doc.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content??'');
  return {...identity,title,tags,excerpt,publishedAt:dates.map(dateOnly).find(Boolean)??''};
 }
+
+/** Full paragraphs are transient AI inputs, never stored as saved-post excerpts. */
+export function readPostArticle(doc:Document):{title:string;paragraphs:string[]}{
+ const root=doc.querySelector('.se-main-container,.post-view,#post-view');if(!root)throw new Error('참고 글 본문을 읽지 못했어요. 공개 글인지 확인해 주세요.');
+ const paragraphs=[...root.querySelectorAll(root.matches('.se-main-container')?'.se-text-paragraph':'p')].filter(p=>{
+  const excluded=p.closest('.se-title-text,.se-documentTitle,.se-table,table,.se-code,pre,code,.se-module-image-caption,.se-caption,.se-oglink');return !excluded||!root.contains(excluded);
+ }).map(p=>text(p)).filter(Boolean);
+ if(!paragraphs.length)throw new Error('문체를 분석할 본문이 없어요.');
+ if(paragraphs.join('\n').length>20000)throw new Error('참고 글은 한 편당 20,000자까지 분석할 수 있어요.');
+ const title=text(doc.querySelector('.se-title-text,.se-documentTitle,.htitle,.itemSubject'));
+ return {title,paragraphs};
+}

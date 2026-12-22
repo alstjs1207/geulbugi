@@ -12,6 +12,15 @@ describe('backups and content preservation',()=>{
   const backup=parseBackup(JSON.stringify(exportBackup(saved,{presets:false,rules:true,posts:false})));
   expect(importBackup(defaultDatabase(),backup,true).settings.rules.longLength).toBe(32);
  });
+ it('uses paragraph-wide sentence counting for old saved settings and version-one backups',()=>{
+  const saved=defaultDatabase();
+  saved.settings.rules={...saved.settings.rules,scope:'body',sentences:2,longLength:24,preserveExisting:true};
+  const expected={...saved.settings.rules,preserveExisting:false};
+  expect(defaultDatabase().settings.rules.preserveExisting).toBe(false);
+  expect(hydrateDatabase(saved).settings.rules).toEqual(expected);
+  const legacyBackup=JSON.stringify({format:'naver-blog-helper',version:1,settings:saved.settings});
+  expect(importBackup(defaultDatabase(),parseBackup(legacyBackup),true).settings.rules).toEqual(expected);
+ });
  it('round trips presets including the quote preset and stored posts',()=>{const db=defaultDatabase();db.posts=demoPosts;db.settings.blogUrl='https://blog.naver.com/example_blog';const backup=parseBackup(JSON.stringify(exportBackup(db,{presets:true,rules:true,posts:true})));const restored=importBackup(defaultDatabase(),backup,true);expect(restored.presets).toEqual(db.presets);expect(restored.posts).toHaveLength(3);expect(restored.settings).toEqual(db.settings);});
  it('ignores old trial records while preserving settings, presets and posts',()=>{
   const db=defaultDatabase();db.posts=demoPosts;db.settings.blogUrl='https://blog.naver.com/example_blog';

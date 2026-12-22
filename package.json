@@ -1,6 +1,6 @@
 {
   "name": "geulbugi",
-  "version": "1.3.0",
+  "version": "2.0.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,9 @@
     "release": "npm run check && npm test && npm run build && npm run verify && npm run package",
     "store:verify": "node scripts/verify-store.mjs",
     "spec": "openspec",
-    "spec:check": "openspec validate --all --strict --no-interactive"
+    "spec:check": "openspec validate --all --strict --no-interactive",
+    "ai:install": "node scripts/install-ai-host.mjs",
+    "test:native": "node --test tests/native-host.test.mjs tests/claude-host.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.52.0",

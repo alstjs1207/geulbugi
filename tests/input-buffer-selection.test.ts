@@ -280,6 +280,27 @@ it('waits for delayed native caret placement after the public mouse click',async
  const pending=reader.selectAt(block.id,3).then(()=>({ok:true}),error=>({ok:false,error:String(error)}));await vi.advanceTimersByTimeAsync(1600);expect(await pending).toEqual({ok:true});expect(reader.read().selection).toMatchObject({start:3,end:3,collapsed:true});vi.useRealTimers();
 });
 
+it('retries the pointer before linebreaking when Naver selects the entire paragraph instead of the caret',async()=>{
+ vi.useFakeTimers();
+ nativeCaret(3);
+ const block=reader.read().blocks[0];
+ choose(block.text,0);
+ const paragraph=reader.elements.get(block.id)!;paragraph.scrollIntoView=vi.fn();
+ const Original=document.defaultView!.MouseEvent;
+ vi.spyOn(document.defaultView!,'MouseEvent').mockImplementation(class extends Original{constructor(type:string,init?:MouseEventInit){super(type,{...init,view:null});}});
+ let clicks=0;
+ paragraph.addEventListener('click',()=>{if(++clicks===2)choose('',3,{collapsed:true});});
+ const keys=vi.fn();doc.body.addEventListener('keydown',keys);
+ const before=reader.read().revision;
+ const pending=reader.selectAt(block.id,3,()=>{},{retryPointer:true});
+ await vi.advanceTimersByTimeAsync(2400);
+ await expect(pending).resolves.toBeUndefined();
+ expect(clicks).toBe(2);
+ expect(keys).not.toHaveBeenCalled();
+ expect(reader.read().selection).toMatchObject({start:3,end:3,collapsed:true});
+ expect(reader.read().revision).toBe(before);
+});
+
 it('keeps waiting for a delayed caret when the same unchanged native paragraph rerenders during selection',async()=>{
  vi.useFakeTimers();document.querySelector('p')!.id='SE-selection-target';nativeCaret(0);choose('',0,{collapsed:true});const block=reader.read().blocks[0];reader.elements.get(block.id)!.scrollIntoView=vi.fn();
  const Original=document.defaultView!.MouseEvent;vi.spyOn(document.defaultView!,'MouseEvent').mockImplementation(class extends Original{constructor(type:string,init?:MouseEventInit){super(type,{...init,view:null});}});

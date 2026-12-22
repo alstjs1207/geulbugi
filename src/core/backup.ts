@@ -1,3 +1,4 @@
+import {validateAiSettings} from './ai-writing';
 import type { Backup, Database, Preset, Settings } from './types';
 import { safeColor, plainText, validatePost, upsertPosts } from './security';
 import { defaultDatabase } from './defaults';
@@ -21,7 +22,8 @@ export function validateSettings(value:unknown):Settings {
  if(!value||typeof value!=='object')throw new Error('설정 자료를 확인해 주세요.');
  const s=value as Settings,r=s.rules;if(!r||!['selection','body'].includes(r.scope)||![1,2].includes(r.sentences)||!Number.isInteger(r.longLength)||r.longLength<10||r.longLength>120||![0,1,2].includes(r.blankLines)||typeof r.preserveExisting!=='boolean'||typeof r.reflow!=='boolean'||(r.reflow&&r.scope!=='selection')||(r.longMode!==undefined&&!['meaning','length'].includes(r.longMode)))throw new Error('줄바꿈 규칙을 확인해 주세요.');
  const shortcutPresets:Record<string,string>={};for(const [key,val] of Object.entries(s.shortcutPresets??{}))if(/^[1-8]$/.test(key)&&typeof val==='string')shortcutPresets[key]=plainText(val,100);
- return {...validateBlogProfiles(s.blogUrl??'',s.blogUrls),rules:{scope:r.scope,sentences:r.sentences,longLength:r.longLength,longMode:r.longMode??'meaning',blankLines:r.blankLines,preserveExisting:r.preserveExisting,reflow:r.reflow},shortcutPresets,...(s.schedule!==undefined?{schedule:validateSchedulePreferences(s.schedule)}:{})};
+ // Keep the legacy backup field so older versions can read exports.
+ return {...validateBlogProfiles(s.blogUrl??'',s.blogUrls),...(s.ai!==undefined?{ai:validateAiSettings(s.ai)}:{}),rules:{scope:r.scope,sentences:r.sentences,longLength:r.longLength,longMode:r.longMode??'meaning',blankLines:r.blankLines,preserveExisting:false,reflow:r.reflow},shortcutPresets,...(s.schedule!==undefined?{schedule:validateSchedulePreferences(s.schedule)}:{})};
 }
 export function exportBackup(db:Database,include:{presets:boolean;rules:boolean;posts:boolean}):Backup {return {format:'naver-blog-helper',version:1,exportedAt:new Date().toISOString(),...(include.presets?{presets:db.presets.map(validatePreset)}:{}),...(include.rules?{settings:validateSettings(db.settings)}:{}),...(include.posts?{posts:db.posts.map(p=>validatePost(p))}: {})};}
 export function parseBackup(raw:string):Backup {

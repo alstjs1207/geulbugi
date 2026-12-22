@@ -1,4 +1,6 @@
+import {generateFromEditor,handleAiNative,trustedAiSender} from './platform/ai-background';
 import {prepareEditorRecovery,reloadSavedEditor} from './platform/editor-recovery';
+import {recordExtensionUpdate} from './platform/extension-update';
 import { loadDatabase, loadShortcutConfiguration, commitDatabaseDiff, migrateLinebreakDefault } from './platform/storage';
 import { canonicalPost, normalizeBlog, validatePost } from './core/security';
 import type { BreakRules, EditorRequest, EditorResponse } from './core/types';
@@ -70,10 +72,20 @@ async function readForRecovery(tabId:number){
  for(const frame of [...frames].reverse().filter(frame=>frame.editable))try{const result=await chrome.tabs.sendMessage(tabId,{type:'EDITOR',request:{type:'snapshot'}},{frameId:frame.id});if(result?.ok&&result.snapshot?.editable)return result.snapshot;}catch{}
  return null;
 }
-chrome.runtime.onInstalled.addListener(()=>{void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});void migrateLinebreakDefault().catch(error=>console.error('줄바꿈 기본 설정 전환 실패',error));});
+chrome.runtime.onInstalled.addListener(details=>{
+ void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
+ void migrateLinebreakDefault().catch(error=>console.error('줄바꿈 기본 설정 전환 실패',error));
+ void recordExtensionUpdate(details).catch(error=>console.error('업데이트 안내 저장 실패',error));
+});
 void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
 chrome.tabs.onRemoved.addListener((id,info)=>{void chrome.storage.session.remove(['frames:'+id,uncertainKey(id)]);const key='recovery:'+info.windowId;void chrome.storage.session.get(key).then(saved=>{const target=saved[key] as {tabId?:number}|undefined;if(target?.tabId===id)return chrome.storage.session.remove(key);}).catch(()=>{});});
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+ if(message?.type==='AI_NATIVE'||message?.type==='AI_GENERATE_DRAFT'){
+  if(!trustedAiSender(sender)){sendResponse({ok:false,error:{code:'permission',message:'글부기 패널에서 AI 글쓰기를 실행해 주세요.'}});return false;}
+  const task=message.type==='AI_NATIVE'?handleAiNative(message.request):generateFromEditor(message,async()=>{const response=await sendToEditor({type:'snapshot'},message.windowId);if(!response.ok)throw new Error(response.error);return response.snapshot;});
+  void task.then(sendResponse).catch(error=>sendResponse({ok:false,error:{code:'connection',message:error instanceof Error?error.message:'AI 연결을 확인하지 못했어요.'}}));return true;
+ }
+
  if(message?.type==='PREPARE_EDITOR_RECOVERY'||message?.type==='RELOAD_SAVED_EDITOR'){
   if(sender.id!==chrome.runtime.id||!sender.url?.startsWith('chrome-extension://'+chrome.runtime.id+'/')){sendResponse({ok:false,error:'글부기 패널에서 복구 안내를 열어 주세요.'});return false;}
   void (message.type==='PREPARE_EDITOR_RECOVERY'?prepareEditorRecovery(message.windowId,message.expected,readForRecovery).then(target=>({ok:true,target})):reloadSavedEditor(message.windowId,message.target,message.saved,readForRecovery).then(()=>({ok:true}))).then(sendResponse).catch(error=>sendResponse({ok:false,error:error.message}));return true;

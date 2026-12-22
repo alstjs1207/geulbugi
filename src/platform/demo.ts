@@ -1,3 +1,4 @@
+import {matchesExpected,validateAiDraft,insertionTargets,receiptIntact,type AiReceipt} from '../core/ai-writing';
 import {photoAiStatus} from '../core/photo-ai';
 import type { Block, Snapshot, EditorRequest, EditorResponse, Post, Run, Selection } from '../core/types';
 import { documentSignature, blockSignature, hash, sliceRuns, mergeRuns } from '../core/hash';
@@ -26,6 +27,9 @@ export class DemoEditor {
   {id:'table-1',kind:'table',text:'준비물 | 물 · 간식 · 겉옷',runs:[{text:'준비물 | 물 · 간식 · 겉옷',marks:{}}]},
   {id:'photo-3',kind:'photo',text:'산책길에서 만난 낙엽',runs:[],photo:{src:image,caption:'산책길에서 만난 낙엽',alt:'낙엽 예시',groupSize:2}}
  ];
+ private aiReceipt:AiReceipt|undefined;
+ private aiApplied=new Set<string>();
+ private title='아이와 함께한 가을 숲 산책';
  private publishTime:PublishTime={mode:'now'};
  private selection:Selection|null=null;
  private history:{blocks:Block[];selection:Selection|null}[]=[];
@@ -35,12 +39,32 @@ export class DemoEditor {
   const blocks=this.blocks.slice(from,to+1),collapsed=id===endId&&start===end;
   this.selection={blockId:id,endBlockId:endId,start,end,text:collapsed?'':blocks.map((block,index)=>block.text.slice(index===0?start:0,index===blocks.length-1?end:block.text.length)).join('\n'),signature:hash(blocks.map(blockSignature)),valid:true,collapsed};}
  snapshot():Snapshot{
-  return {sessionId:'demo',documentKey:'demo-document',adapterSignature:'demo-only',capabilities:['publish-time','photo-ai-on'],title:'아이와 함께한 가을 숲 산책',url:'http://127.0.0.1:5178/',revision:documentSignature('아이와 함께한 가을 숲 산책',this.blocks),editable:true,blocks:structuredClone(this.blocks),selection:this.selection?structuredClone(this.selection):null,linkedUrls:this.blocks.flatMap(b=>[...b.runs.flatMap(r=>r.marks.href?[canonicalLinkedUrl(r.marks.href)!]:[]),...(b.linkCard?[b.linkCard.url]:[])]),uploadBusy:false,canUndo:this.history.length>0,publishTime:structuredClone(this.publishTime)};
+  return {sessionId:'demo',documentKey:'demo-document',adapterSignature:'demo-only',capabilities:['publish-time','photo-ai-on','ai-writing'],...(this.aiReceipt?{aiInsertion:{requestId:this.aiReceipt.requestId,canRemove:receiptIntact({blocks:this.blocks,title:this.title} as Snapshot,this.aiReceipt),paragraphs:this.aiReceipt.paragraphs,titleInserted:this.aiReceipt.title!==undefined}}:{}),title:this.title,url:'http://127.0.0.1:5178/',revision:documentSignature(this.title,this.blocks),editable:true,blocks:structuredClone(this.blocks),selection:this.selection?structuredClone(this.selection):null,linkedUrls:this.blocks.flatMap(b=>[...b.runs.flatMap(r=>r.marks.href?[canonicalLinkedUrl(r.marks.href)!]:[]),...(b.linkCard?[b.linkCard.url]:[])]),uploadBusy:false,canUndo:this.history.length>0,publishTime:structuredClone(this.publishTime)};
  }
  private save():void{this.history.push({blocks:structuredClone(this.blocks),selection:structuredClone(this.selection)});if(this.history.length>30)this.history.shift();}
  async handle(request:EditorRequest):Promise<EditorResponse>{
   try{
    if(request.type==='snapshot'||request.type==='focus')return {ok:true,snapshot:this.snapshot()};
+   if(request.type==='ai-insert'||request.type==='ai-remove'){
+    const before=this.snapshot();if(!matchesExpected(before,request.expected))throw new Error('본문이나 편집 탭이 바뀌었어요.');
+    const old=this.aiReceipt,intact=!!old&&receiptIntact(before,old);
+    if(request.type==='ai-insert'&&this.aiApplied.has(request.requestId))return {ok:true,snapshot:before,unchanged:true};
+    if(request.type==='ai-remove'&&(!old||old.requestId!==request.requestId||!intact))throw new Error('넣은 글을 직접 고친 내용이 있어 자동으로 빼지 않아요.');
+    const draft=request.type==='ai-insert'?validateAiDraft(request.draft,before.blocks.filter(b=>b.photo).length):undefined;
+    if(intact){const removed=new Set(old!.groups.flatMap(g=>g.map(b=>b.id)));this.blocks=this.blocks.filter(b=>!removed.has(b.id));if(old!.title!==undefined)this.title='';}
+    this.aiReceipt=undefined;
+    if(draft&&request.type==='ai-insert'){
+     const receipt:AiReceipt={requestId:request.requestId,groups:[],paragraphs:0};
+     for(const target of [...insertionTargets(this.snapshot(),draft,!!old&&!intact)].reverse()){
+      const blocks=target.paragraphs.map(paragraph=>p(crypto.randomUUID(),paragraph.text));
+      const index=target.photoId?this.blocks.findIndex(b=>b.id===target.photoId)+(target.beforePhoto?0:1):this.blocks.findIndex(b=>b.id===target.targetId)+1;
+      this.blocks.splice(index<0?this.blocks.length:index,0,...blocks);receipt.groups.unshift(blocks.map(b=>({id:b.id,signature:blockSignature(b)})));receipt.paragraphs+=blocks.length;
+     }
+     if(!this.title.trim()){this.title=draft.title;receipt.title=draft.title;}
+     this.aiReceipt=receipt;this.aiApplied.add(request.requestId);
+    }
+    return {ok:true,snapshot:this.snapshot()};
+   }
    if(request.type==='publish-time'){
     const current=this.snapshot(),expected=request.expected;
     if(!expected||expected.sessionId!==current.sessionId||expected.documentKey!==current.documentKey||expected.revision!==current.revision)throw new Error('본문이나 편집 탭이 바뀌었어요. 예약 시간을 다시 확인해 주세요.');

@@ -4,8 +4,9 @@ import {inflateSync} from 'node:zlib';
 const root=resolve('dist'),manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
 const fail=message=>{throw new Error(message);};
 if(manifest.manifest_version!==3)fail('Manifest V3 required');
-if(JSON.stringify([...manifest.permissions].sort())!==JSON.stringify(['sidePanel','storage']))fail('Unexpected or missing permission');
+if(JSON.stringify([...manifest.permissions].sort())!==JSON.stringify(['nativeMessaging','sidePanel','storage']))fail('Unexpected or missing permission');
 if(JSON.stringify([...manifest.host_permissions].sort())!==JSON.stringify(['https://blog.naver.com/*','https://m.blog.naver.com/*']))fail('Unexpected host permission');
+if(JSON.stringify(manifest.optional_host_permissions)!==JSON.stringify(['https://*.pstatic.net/*']))fail('Unexpected optional image permission');
 for(let slot=1;slot<=8;slot++)if(manifest.commands['apply-preset-'+slot]?.description!=='단축키 '+slot+' 적용')fail('Shortcut slot missing: '+slot);
 if(Object.keys(manifest.commands).length!==8)fail('Expected 8 shared shortcut slots');
 const pkg=JSON.parse(await readFile('package.json','utf8'));
@@ -15,7 +16,7 @@ if(!manifest.description||manifest.description.length>132)fail('Invalid store de
 if(manifest.content_scripts.some(script=>script.matches.some(match=>match!=='https://blog.naver.com/*')))fail('Unexpected content script host');
 const categoryObservers=manifest.content_scripts.filter(script=>script.world==='MAIN');
 if(categoryObservers.length!==1||categoryObservers[0].js?.join(',')!=='category-observer.js'||categoryObservers[0].run_at!=='document_start'||categoryObservers[0].all_frames!==true)fail('Native category observer must run in each writing frame before native reads');
-const files=[manifest.background.service_worker,manifest.side_panel.default_path,manifest.options_page,...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),'privacy.html','THIRD_PARTY_NOTICES.txt','LICENSE'];
+const files=[manifest.background.service_worker,manifest.side_panel.default_path,manifest.options_page,...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),'icons/geulbugi-mascot.png','privacy.html','THIRD_PARTY_NOTICES.txt','LICENSE'];
 for(const file of files){if(file.startsWith('/')||file.includes('..'))fail('Unsafe package path');await access(resolve(root,file));}
 for(const file of ['sidepanel.html','options.html']){
  const html=await readFile(resolve(root,file),'utf8');
@@ -33,7 +34,19 @@ for(const name of ['react','react-dom','scheduler','lucide-react'])if(!notices.i
 const panel=await readFile(resolve(root,manifest.side_panel.default_path),'utf8');
 const panelScripts=[...panel.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)].map(match=>match[1].replace(/^\//,''));
 const panelCode=(await Promise.all(panelScripts.map(file=>readFile(resolve(root,file),'utf8')))).join('\n');
+const releaseNotes=JSON.parse(await readFile('src/core/release-notes.json','utf8'))[manifest.version];
+if(!Array.isArray(releaseNotes)||!releaseNotes.length)fail('Missing release notes for '+manifest.version);
+for(const {title,items} of releaseNotes){
+ if(!title?.trim()||!panelCode.includes(title)||!Array.isArray(items)||!items.length)fail('Missing release note group in built panel: '+title);
+ for(const {title: itemTitle,description} of items){
+  if(!itemTitle?.trim()||!description?.trim()||!panelCode.includes(itemTitle)||!panelCode.includes(description))fail('Incomplete release note in built panel: '+itemTitle);
+ }
+}
 for(const marker of ['blogUrls','blog-address-input','블로그 아이디','사용할 블로그'])if(!panelCode.includes(marker))fail('Missing multi-blog feature in built panel: '+marker);
+for(const marker of ['AI 쓰기','프롬프트 직접 입력','초안 만들기','AI 연결 프로그램','작성 안내','AI_WRITING_PROGRESS','Claude (Anthropic)','공식 로그인 명령','문체 분석 완료','인터뷰로 만든 새 프롬프트를 저장했어요.','연결 상태를 자동으로 확인해요.','글부기를 깨워 볼까요?','다 썼어요 · 본문 확인'])if(!panelCode.includes(marker))fail('Missing AI writing feature: '+marker);
+const backgroundCode=await readFile(resolve(root,manifest.background.service_worker),'utf8');
+for(const marker of ['writing-flexible-v1','AI_WRITING_PROGRESS','advisory','claude-provider-v1'])if(!backgroundCode.includes(marker))fail('Missing AI writing flow: '+marker);
+if(!policy.includes('Anthropic')||!policy.includes('Claude Code'))fail('Missing Claude privacy disclosure');
 const categoryCode=await readFile(resolve(root,'category-observer.js'),'utf8');
 for(const marker of ['RabbitTempPostRead.naver','PostWriteFormManagerOptions.naver','geulbugi-editor-category'])if(!categoryCode.includes(marker))fail('Missing draft category observer in package: '+marker);
 // Confirm the 128px icon has real alpha padding and 96px artwork, not an

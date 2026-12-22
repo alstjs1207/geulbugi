@@ -19,7 +19,7 @@ export async function applyNativeLinebreaks(reader:EditorReader,ui:PublicEditorU
     const expected:Block={...target.source,runs:mergeRuns(sliceRuns(target.source.runs,0,target.prefixEnd))};
     if(!block||block.kind!=='paragraph'||blockSignature(block)!==blockSignature(expected))throw new Error('정리할 문단의 위치와 원문을 다시 확인해 주세요.');
     target.id=block.id;
-    await reader.selectAt(block.id,point.offset,guard);
+    await reader.selectAt(block.id,point.offset,guard,{retryPointer:true});
     for(let count=0;count<point.count;count++){
      guard();await ui.insertParagraph(guard);guard();
      const length=target.runs.reduce((sum,run)=>sum+run.text.length,0);

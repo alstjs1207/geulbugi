@@ -6,7 +6,7 @@ import { blockSignature, documentSignature, hash, mergeRuns } from '../core/hash
 import { safeHref,canonicalLinkedUrl } from '../core/security';
 import type {CardReference} from '../platform/link-card-cache';
 
-export const ADAPTER_VERSION='naver-one-public-ui-v44';
+export const ADAPTER_VERSION='naver-one-public-ui-v45';
 const TEXT_SELECTOR='.se-text-paragraph';
 const IGNORED_SELECTOR='.se-placeholder,.__se_placeholder,.__se-toolbar-slot,.se-set-ai-mark-button-wrapper';
 type BufferSelection = { frame:HTMLIFrameElement; document:Document; range:Range; text:string };
@@ -507,22 +507,41 @@ export class EditorReader {
   while((node=walker.nextNode())){if(node instanceof HTMLBRElement){if(left===0){range.setStartBefore(node);range.collapse(true);return range;}left--;continue;}const len=node.textContent?.length??0;if(left<=len){range.setStart(node,left);range.collapse(true);return range;}left-=len;}
   if(left>0)throw new Error('문단 안의 위치를 찾을 수 없어요.');range.selectNodeContents(element);range.collapse(false);return range;
  }
- async selectAt(blockId:string,offset:number,guard:()=>void=()=>{}):Promise<void>{
+ async selectAt(blockId:string,offset:number,guard:()=>void=()=>{},options:{retryPointer?:boolean}={}):Promise<void>{
   guard();
-  const snapshot=this.read(),selection=snapshot.selection,source=snapshot.blocks.find(block=>block.id===blockId);let element=this.elements.get(blockId);if(!element)throw new Error('문단을 다시 선택해 주세요.');const nativeId=element.id;
+  const snapshot=this.read(),selection=snapshot.selection,source=snapshot.blocks.find(block=>block.id===blockId);
+  const initialElement=this.elements.get(blockId);if(!initialElement)throw new Error('문단을 다시 선택해 주세요.');
+  let element=initialElement;const nativeId=element.id;
   if(selection?.valid&&selection.collapsed&&selection.blockId===blockId&&selection.endBlockId===blockId&&selection.start===offset){
    if(!this.bufferFrames.size){this.restoreSelection();return;}
    const doc=this.commandDocument(),native=doc.defaultView?.getSelection(),actual=this.nativeCaretRange(element);
    if(native?.rangeCount&&native.isCollapsed&&actual&&this.offset(element,actual.startContainer,actual.startOffset)===offset){doc.body.focus();return;}
   }
   if(this.bufferFrames.size){
-   element.scrollIntoView({block:'center'});const range=this.rangeAt(blockId,offset),rect=range.getClientRects()[0]??(source?.text===''&&offset===0?element.getBoundingClientRect():undefined),view=document.defaultView;
-   if(!rect||rect.height<=0||!view)throw new Error('문단의 실제 커서 위치를 확인하지 못했어요.');
-   const target=range.startContainer.nodeType===Node.TEXT_NODE?range.startContainer.parentElement:element;
-   if(!target)throw new Error('문단을 다시 선택해 주세요.');
-   for(const type of ['mousedown','mouseup','click'])target.dispatchEvent(new view.MouseEvent(type,{bubbles:true,cancelable:true,view,button:0,buttons:type==='mousedown'?1:0,clientX:rect.left+0.25,clientY:rect.top+rect.height/2}));
-   const deadline=Date.now()+1200;let failure='네이버 커서가 요청 위치로 이동하지 않았어요. 본문을 변경하지 않습니다.',arrowSent=false,matchedAt:number|undefined;
-   while(Date.now()<deadline){
+   const clickCaret=()=>{
+    guard();
+    element.scrollIntoView({block:'center',behavior:'instant'});
+    const range=this.rangeAt(this.id(element),offset);
+    const rect=range.getClientRects()[0]??(source?.text===''&&offset===0?element.getBoundingClientRect():undefined);
+    const view=document.defaultView;
+    if(!rect||rect.height<=0||!view)throw new Error('문단의 실제 커서 위치를 확인하지 못했어요.');
+    const target=range.startContainer.nodeType===Node.TEXT_NODE?range.startContainer.parentElement:element;
+    if(!target)throw new Error('문단을 다시 선택해 주세요.');
+    for(const type of ['mousedown','mouseup','click'])target.dispatchEvent(new view.MouseEvent(type,{bubbles:true,cancelable:true,view,button:0,buttons:type==='mousedown'?1:0,clientX:rect.left+0.25,clientY:rect.top+rect.height/2}));
+   };
+   clickCaret();
+   const started=Date.now();let deadline=started+1200;
+   let failure='네이버 커서가 요청 위치로 이동하지 않았어요. 본문을 변경하지 않습니다.',arrowSent=false,reclicked=false,matchedAt:number|undefined;
+   const retryCaretClick=()=>{
+    if(!options.retryPointer||reclicked||Date.now()-started<600)return;
+    // Consecutive native edits can move the target or leave an entire paragraph selected.
+    // Retry the pointer only after the document check, before sending any edit key.
+    reclicked=true;
+    arrowSent=false;
+    clickCaret();
+    deadline=Date.now()+1200;
+   };
+   while(true){
     guard();const current=this.read();
     if(current.sessionId!==snapshot.sessionId||current.documentKey!==snapshot.documentKey||current.revision!==snapshot.revision)throw new Error('커서 이동 중 본문이나 문단이 바뀌었어요. 본문을 변경하지 않습니다.');
     if(!element.isConnected){
@@ -542,15 +561,19 @@ export class EditorReader {
       const handled=!doc.body.dispatchEvent(new inputView.KeyboardEvent('keydown',{key,code:key,keyCode:start?37:39,which:start?37:39,bubbles:true,cancelable:true}));
       if(!handled)throw new Error('네이버 입력 영역의 선택을 해제하지 못했어요. 본문을 변경하지 않습니다.');
       arrowSent=true;
-     }
+     }else retryCaretClick();
      matchedAt=undefined;
     }else if(native?.rangeCount&&native.isCollapsed){
      failure='네이버 커서가 요청 위치로 이동하지 않았어요. 본문을 변경하지 않습니다.';
      const actual=this.nativeCaretRange(element);
      if(actual&&this.offset(element,actual.startContainer,actual.startOffset)===offset){
       matchedAt??=Date.now();if(Date.now()-matchedAt>=40){this.captureSelection();return;}
-     }else matchedAt=undefined;
+     }else{
+      matchedAt=undefined;
+      retryCaretClick();
+     }
     }else{matchedAt=undefined;failure='네이버 입력 영역의 요청 위치 커서를 확인하지 못했어요. 본문을 변경하지 않습니다.';}
+    if(Date.now()>=deadline)break;
     await new Promise(resolve=>setTimeout(resolve,40));
    }
    throw new Error(failure);

@@ -1,3 +1,4 @@
+import {NativeAiWriter} from './ai-writing';
 import type { EditorRequest, EditorResponse, Snapshot, Block } from '../core/types';
 import {enablePhotoAi,restorePhotoAi} from './photo-ai';
 import {photoAiContent,photoAiStatus} from '../core/photo-ai';
@@ -34,6 +35,7 @@ export class NativeAdapter {
  private photoPreparationKey='';
  private photoPreparationIssue:string|undefined;
  readonly reader=new EditorReader();
+ private aiWriter=new NativeAiWriter(this.reader);
  private ui=new PublicEditorUI(this.reader,()=>this.undoCount++);
  private preparePhotos(snapshot:Snapshot):void{
   const root=this.reader.getRoot(),controller=new AbortController();let restoreScroll=true;
@@ -54,7 +56,7 @@ export class NativeAdapter {
  }
  async snapshot(retryMedia=false):Promise<Snapshot>{
   this.loadedCards??=loadCardReferences().then(references=>this.reader.seedCardReferences(references));await this.loadedCards;
-  const snapshot=this.reader.read();snapshot.capabilities=['publish-time','photo-ai-on'];snapshot.publishTime=new PublishTimeUI().read();
+  const snapshot=this.reader.read();snapshot.capabilities=['publish-time','photo-ai-on','ai-writing'];snapshot.aiInsertion=this.aiWriter.status(snapshot);snapshot.publishTime=new PublishTimeUI().read();
   const mediaKey=JSON.stringify(snapshot.blocks.filter(block=>block.photo).map(block=>block.id));
   if(!snapshot.mediaPending){this.photoPreparationKey='';this.photoPreparationIssue=undefined;}
   if(snapshot.editable&&snapshot.mediaPending&&!snapshot.uploadBusy&&!this.uploadBefore&&!this.busy&&!this.unsafe&&!this.photoPreparation&&(retryMedia||mediaKey!==this.photoPreparationKey)){
@@ -113,7 +115,7 @@ export class NativeAdapter {
   let formatPointerOnly=true;
   let previousJournal:{ai:boolean;count:number;before:string|null;expected:string|null;baseline:Snapshot|null}|undefined;
   try{
-   if(!['snapshot','focus','format','link','photo-add','photo-move','photo-add-cancel','linebreak','undo','publish-time','photo-ai-on'].includes(request.type))throw new Error('지원하지 않는 편집 요청이에요.');
+   if(!['snapshot','focus','format','link','photo-add','photo-move','photo-add-cancel','linebreak','undo','publish-time','photo-ai-on','ai-insert','ai-remove'].includes(request.type))throw new Error('지원하지 않는 편집 요청이에요.');
    if(request.type==='snapshot')return {ok:true,snapshot:await this.snapshot(request.retryMedia)};
    if(this.photoPreparation)await this.photoPreparation;
    if(request.type==='focus'){this.reader.read();const target=this.reader.elements.get(request.blockId);if(!target?.isConnected)throw new Error('문단을 다시 선택해 주세요.');target.scrollIntoView({block:'center',behavior:'smooth'});return {ok:true,snapshot:await this.snapshot()};}
@@ -134,6 +136,12 @@ export class NativeAdapter {
    before=await this.snapshot();if(!before.editable)throw new Error('PC 네이버 글쓰기에서 실행해 주세요.');
    if(this.photoPreparation){await this.photoPreparation;before=await this.snapshot();}
    if(this.unsafe)throw new Error(this.unsafeIssue);
+   if(request.type==='ai-insert'||request.type==='ai-remove'){
+    if(before.uploadBusy||before.mediaPending)throw new Error('사진 확인과 업로드가 끝난 뒤 다시 실행해 주세요.');
+    this.busy=true;ownsBusy=true;this.undoBefore=null;this.undoExpected=null;this.undoCount=0;
+    const result=await this.aiWriter.handle(request);if(!result.ok&&result.recoveryRequired){this.unsafe=true;this.unsafeIssue=result.error;}
+    return result.ok?{...result,snapshot:await this.snapshot()}:result;
+   }
    if(request.type==='undo'){
     if(!this.undoExpected||before.revision!==this.undoExpected||!this.undoBefore||!this.undoCount)throw new Error('본문 상태가 달라져 안전하게 되돌릴 수 없어요.');
     this.busy=true;ownsBusy=true;const expected=this.undoBefore;
@@ -267,7 +275,7 @@ export class NativeAdapter {
     }
     case 'linebreak':{
      const plan=request.plan;if(plan.revision!==before.revision||plan.documentKey!==before.documentKey||!plan.contentPreserved)throw new Error('미리보기 이후 본문이 바뀌었어요. 다시 미리보기해 주세요.');
-     if(plan.rules.reflow)throw new Error('기존 줄바꿈 재정리와 문단 합치기는 아직 지원하지 않아요. 기존 줄바꿈 유지 옵션을 사용해 주세요.');
+     if(plan.rules.reflow)throw new Error('이 편집기에서는 기존 줄을 유지하면서 줄바꿈을 추가해요. 선택 범위 다시 정리를 해제해 주세요.');
      const checks=plan.changes.map(c=>({change:c,block:before!.blocks.find(b=>b.id===c.blockId)}));
      if(checks.some(({change,block})=>!block||block.kind!=='paragraph'||blockSignature(block)!==change.sourceSignature))throw new Error('정리 대상 문단을 다시 선택해 주세요.');
      const docs=[document,...[...document.querySelectorAll<HTMLIFrameElement>('iframe[id^="input_buffer"]')].flatMap(frame=>{try{return frame.contentDocument?[frame.contentDocument]:[];}catch{return [];}})];

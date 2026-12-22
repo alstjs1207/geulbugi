@@ -1,7 +1,10 @@
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-const submission=JSON.parse(await readFile('store/submission.json','utf8')),manifest=JSON.parse(await readFile('dist/manifest.json','utf8'));
+const submissionIndex=process.argv.indexOf('--submission');
+const submissionPath=submissionIndex<0?'store/submission.json':process.argv[submissionIndex+1];
+if(!submissionPath||!resolve(submissionPath).startsWith(resolve('store')+'/'))throw new Error('Submission must be inside store/');
+const submission=JSON.parse(await readFile(submissionPath,'utf8')),manifest=JSON.parse(await readFile('dist/manifest.json','utf8'));
 const fail=message=>{throw new Error(message);};
 if(submission.version!==manifest.version)fail('Store and installable package versions differ');
 if(submission.name!==manifest.name)fail('Store and installable package names differ');
@@ -16,7 +19,7 @@ for(const asset of assets){
 const policy=await readFile('store/site/privacy.html','utf8');
 if(policy!==await readFile('dist/privacy.html','utf8'))fail('Hosted policy source differs from bundled policy');
 if(!policy.includes(submission.publisherName)||!policy.includes('mailto:'+submission.supportEmail))fail('Policy contact details differ from submission');
-for(const file of ['listing-ko.txt','privacy-fields-ko.txt','reviewer-instructions-ko.txt'])if((await readFile('store/'+file,'utf8')).length<100)fail('Store document is incomplete: '+file);
+for(const file of submission.materialFiles??['listing-ko.txt','privacy-fields-ko.txt','reviewer-instructions-ko.txt'])if(!resolve('store',file).startsWith(resolve('store')+'/'))fail('Unsafe store document');else if((await readFile('store/'+file,'utf8')).length<100)fail('Store document is incomplete: '+file);
 const draft=process.argv.includes('--draft');
 if(!draft&&(submission.privacyPolicyAccess!=='public'||!/^https:\/\//.test(submission.privacyPolicyUrl??'')))fail('Privacy policy is not publicly accessible yet. Complete the public-access step before store submission.');
 if(!draft){

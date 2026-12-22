@@ -24,18 +24,19 @@ describe('linebreak rule intents during delayed persistence',()=>{
   await act(async()=>root.render(<RulesEditor rules={initial} onChange={patch=>pending.push(patch)}/>));
   await act(async()=>button('일반 본문').click());await act(async()=>button('2문장').click());await set('#long-length','24');await set('#blank-lines','0');
   for(const patch of pending)stored={...stored,...patch};
-  expect(stored).toMatchObject({scope:'body',sentences:2,longLength:24,blankLines:0,preserveExisting:true,reflow:false});
+  expect(stored).toMatchObject({scope:'body',sentences:2,longLength:24,blankLines:0,preserveExisting:false,reflow:false});
   await act(async()=>root.render(<RulesEditor rules={stored} onChange={()=>{}}/>));expect(button('일반 본문').className).toBe('active');expect((host.querySelector('#long-length') as HTMLInputElement).value).toBe('24');
  });
- it('shows the pending reflow choice immediately and honors a subsequent preservation click',async()=>{
-  const rules={...defaultDatabase().settings.rules,scope:'selection' as const},pending:Partial<BreakRules>[]=[];
-  await act(async()=>root.render(<RulesEditor rules={rules} onChange={patch=>pending.push(patch)}/>));
-  const boxes=host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');await act(async()=>boxes[1].click());await act(async()=>boxes[0].click());
-  expect(pending.reduce((current,patch)=>({...current,...patch}),rules)).toMatchObject({reflow:false,preserveExisting:true});
+ it('hides the old line-by-line switch even when loaded with legacy settings',async()=>{
+  const rules={...defaultDatabase().settings.rules,preserveExisting:true};
+  await act(async()=>root.render(<RulesEditor rules={rules} onChange={vi.fn()}/>));
+  const toggles=host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(toggles).toHaveLength(1);
+  expect(toggles[0].labels?.[0].textContent).toBe('선택 범위 다시 정리');
  });
  it('blocks an unsupported native join choice but permits clearing an imported legacy choice',async()=>{
   const rules={...defaultDatabase().settings.rules,scope:'selection' as const},change=vi.fn();
-  await act(async()=>root.render(<RulesEditor rules={rules} canReflow={false} onChange={change}/>));expect(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1].disabled).toBe(true);expect(host.textContent).toContain('줄 합치기는 지원하지');
-  await act(async()=>root.render(<RulesEditor rules={{...rules,reflow:true,preserveExisting:false}} canReflow={false} onChange={change}/>));const legacy=host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1];expect(legacy.disabled).toBe(false);await act(async()=>legacy.click());expect(change).toHaveBeenCalledWith({reflow:false,preserveExisting:true});
+  await act(async()=>root.render(<RulesEditor rules={rules} canReflow={false} onChange={change}/>));expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true);expect(host.textContent).toContain('줄 합치기는 지원하지');
+  await act(async()=>root.render(<RulesEditor rules={{...rules,reflow:true}} canReflow={false} onChange={change}/>));const legacy=host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;expect(legacy.disabled).toBe(false);await act(async()=>legacy.click());expect(change).toHaveBeenCalledWith({reflow:false});
  });
 });

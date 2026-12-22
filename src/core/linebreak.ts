@@ -1,4 +1,4 @@
-import type { Block, BreakRules, BreakPlan, Run, Snapshot } from './types';
+import type { BreakRules, BreakPlan, Run, Snapshot } from './types';
 import { blockSignature, mergeRuns, sliceRuns } from './hash';
 type Span={start:number;end:number};
 const QUOTES:Record<string,string>={"“":"”","‘":"’","「":"」","『":"』","«":"»","\"":"\"","'":"'"};
@@ -19,7 +19,7 @@ function protectedSpans(text:string,runs:Run[]):Span[]{
  }
  return spans;
 }
-export function sentenceBoundaries(text:string,runs:Run[]=[]):number[]{
+export function sentenceBoundaries(text:string,runs:Run[]=[],includeEnd=false):number[]{
  const spans=protectedSpans(text,runs),out:number[]=[];
  for(let i=0;i<text.length;i++){
   if(!/[.!?。！？]/.test(text[i])||spans.some(s=>i>=s.start&&i<s.end))continue;
@@ -27,7 +27,7 @@ export function sentenceBoundaries(text:string,runs:Run[]=[]):number[]{
   let end=i+1;while(end<text.length&&/[.!?。！？”’"'」』)\]]/.test(text[end]))end++;
   if(end<text.length&&!/\s/.test(text[end]))continue;
   while(end<text.length&&/[ \t\u00a0]/.test(text[end]))end++;
-  if(end<text.length)out.push(end);i=end-1;
+  if(end<text.length||includeEnd)out.push(end);i=end-1;
  }
  return [...new Set(out)];
 }
@@ -77,27 +77,34 @@ function meaningBoundaries(text:string,start:number,end:number,limit:number,span
  }
  return boundaries;
 }
-export function wrapRuns(input:Run[],rules:BreakRules):{runs:Run[];insertions:{offset:number;count:number}[]} {
+type WrappedRuns={runs:Run[];insertions:{offset:number;count:number}[];remainingSentences:number;completedGroupAtEnd:boolean};
+export function wrapRuns(input:Run[],rules:BreakRules,sentencesBefore=0):WrappedRuns {
+ if(rules.reflow){ // Reflow is restricted to a selected range by buildBreakPlan.
+  const rebuilt=input.map(run=>({text:run.text.replace(/\n+/g,' '),marks:{...run.marks}}));
+  return wrapRuns(rebuilt,{...rules,reflow:false},sentencesBefore);
+ }
  const source=structuredClone(input);const text=source.map(r=>r.text).join('');
  const protectedRanges=protectedSpans(text,source);
- const lineCuts=rules.preserveExisting&&!rules.reflow?[0,...Array.from(text.matchAll(/\n/gu),m=>m.index+1),text.length]:[0,text.length];
  const insert=new Map<number,number>();
- for(let line=0;line<lineCuts.length-1;line++){
-  const from=lineCuts[line],to=lineCuts[line+1];const value=text.slice(from,to);
-  const sentenceEnds=sentenceBoundaries(value,sliceRuns(source,from,to)).map(n=>n+from);
-  sentenceEnds.forEach((offset,index)=>{if((index+1)%rules.sentences===0)insert.set(offset,1+rules.blankLines);});
-  const cuts=[from,...[...insert.keys()].filter(n=>n>from&&n<to).sort((a,b)=>a-b),to];
-  const boundaries=rules.longMode==='length'?lengthBoundaries:meaningBoundaries;
-  for(let i=0;i<cuts.length-1;i++)for(const offset of boundaries(text,cuts[i],cuts[i+1],rules.longLength,protectedRanges))if(!insert.has(offset))insert.set(offset,1);
+ const contentEnd=text.trimEnd().length;
+ let remainingSentences=sentencesBefore;
+ let completedGroupAtEnd=false;
+ for(const offset of sentenceBoundaries(text,source,true)){
+  remainingSentences=(remainingSentences+1)%rules.sentences;
+  const completedGroup=remainingSentences===0;
+  if(offset>=contentEnd)completedGroupAtEnd=completedGroup;
+  else insert.set(offset,1+(completedGroup?rules.blankLines:0));
  }
+ const cuts=[0,...insert.keys(),text.length];
+ const boundaries=rules.longMode==='length'?lengthBoundaries:meaningBoundaries;
+ for(let i=0;i<cuts.length-1;i++)for(const offset of boundaries(text,cuts[i],cuts[i+1],rules.longLength,protectedRanges))if(!insert.has(offset))insert.set(offset,1);
  const offsets=[...insert].sort((a,b)=>a[0]-b[0]).filter(([offset])=>offset>0&&offset<text.length&&text[offset-1]!=='\n'&&text[offset]!=='\n');
  const out:Run[]=[];let cursor=0;for(const [offset,count] of offsets){out.push(...sliceRuns(source,cursor,offset),{text:'\n'.repeat(count),marks:{}});cursor=offset;}out.push(...sliceRuns(source,cursor,text.length));
- if(rules.reflow&&!rules.preserveExisting){ // Reflow is restricted to a selected range by buildBreakPlan.
-  const rebuilt:Run[]=source.map(run=>({text:run.text.replace(/\n+/g,' '),marks:{...run.marks}}));
-  return wrapRuns(rebuilt,{...rules,reflow:false,preserveExisting:false});
- }
- return {runs:mergeRuns(out),insertions:offsets.map(([offset,count])=>({offset,count}))};
+ return {runs:mergeRuns(out),insertions:offsets.map(([offset,count])=>({offset,count})),remainingSentences,completedGroupAtEnd};
 }
+
+const newlineCount=(text:string)=>text.match(/\n/g)?.length??0;
+
 export function buildBreakPlan(snapshot:Snapshot,rules:BreakRules):BreakPlan {
  if(rules.longLength<10||rules.longLength>120)throw new Error('긴 문장 기준은 10~120자로 설정해 주세요.');
  if(rules.reflow&&rules.scope!=='selection')throw new Error('기존 줄바꿈 다시 정리는 선택한 일반 텍스트 범위에서만 가능해요.');
@@ -107,17 +114,40 @@ export function buildBreakPlan(snapshot:Snapshot,rules:BreakRules):BreakPlan {
  const endIndex=selection?snapshot.blocks.findIndex(b=>b.id===selection.endBlockId):-1;
  if(rules.scope==='selection'&&(startIndex<0||endIndex<startIndex))throw new Error('선택 위치를 다시 지정해 주세요.');
  const changes:BreakPlan['changes']=[];let excluded=0;
+ let previous:WrappedRuns|undefined;
+ let blankLinesBefore=0;
  for(let i=0;i<snapshot.blocks.length;i++){
   const block=snapshot.blocks[i];
   if(rules.scope==='selection'&&(i<startIndex||i>endIndex))continue;
-  if(block.kind!=='paragraph'||!block.text.trim()){excluded++;continue;}
+  if(block.kind!=='paragraph'){
+   previous=undefined;
+   blankLinesBefore=0;
+   excluded++;
+   continue;
+  }
+  if(!block.text.trim()){
+   blankLinesBefore+=Math.max(1,newlineCount(block.text));
+   excluded++;
+   continue;
+  }
   const start=rules.scope==='selection'&&i===startIndex?selection!.start:0;
   const end=rules.scope==='selection'&&i===endIndex?selection!.end:block.text.length;
-  const before=sliceRuns(block.runs,start,end),{runs:after,insertions}=wrapRuns(before,rules);
+  // Both paragraphs need selected text to change the gap between them.
+  if(!block.text.slice(start,end).trim())continue;
+  const existingGap=blankLinesBefore+newlineCount(block.text.slice(0,block.text.length-block.text.trimStart().length));
+  const gap=previous&&(rules.sentences===1||previous.completedGroupAtEnd)?Math.max(0,rules.blankLines-existingGap):0;
+  const before=sliceRuns(block.runs,start,end);
+  const wrapped=wrapRuns(before,rules,existingGap?0:previous?.remainingSentences);
+  previous=wrapped;
+  blankLinesBefore=newlineCount(block.text.slice(block.text.trimEnd().length));
+  // Enter at the next paragraph's start leaves the caret in its text, so
+  // further blank lines do not depend on splitting an empty paragraph.
+  const after=gap?mergeRuns([{text:'\n'.repeat(gap),marks:{}},...wrapped.runs]):wrapped.runs;
+  const insertions=gap?[{offset:0,count:gap},...wrapped.insertions]:wrapped.insertions;
   if(before.map(r=>r.text).join('')!==after.map(r=>r.text).join(''))changes.push({blockId:block.id,before,after,start,end,paragraphBefore:structuredClone(block.runs),paragraphAfter:mergeRuns([...sliceRuns(block.runs,0,start),...after,...sliceRuns(block.runs,end,block.text.length)]),align:block.align,sourceSignature:blockSignature(block),insertions:insertions.map(p=>({...p,offset:p.offset+start}))});
  }
  const originalText=changes.map(c=>c.before.map(r=>r.text).join('')).join('\n\n');
  const resultText=changes.map(c=>c.after.map(r=>r.text).join('')).join('\n\n');
  const strip=(s:string)=>s.replace(/\s/gu,'');
- return {revision:snapshot.revision,documentKey:snapshot.documentKey,rules:{...rules},changes,excluded,originalText,resultText,contentPreserved:strip(originalText)===strip(resultText)};
+ return {revision:snapshot.revision,documentKey:snapshot.documentKey,rules:{...rules,preserveExisting:false},changes,excluded,originalText,resultText,contentPreserved:strip(originalText)===strip(resultText)};
 }

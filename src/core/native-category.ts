@@ -13,7 +13,9 @@ export function writingBlogUrl(input:string):string|undefined {
   if(url.origin!=='https://blog.naver.com'||url.username||url.password)return;
   const profile=url.pathname.match(/^\/([a-z0-9_-]+)\/postwrite\/?$/iu);
   if(!profile&&!/^\/(?:PostWriteForm|PostUpdateForm)\.naver$/u.test(url.pathname))return;
-  const id=(url.searchParams.get('blogId')??profile?.[1]??'').toLowerCase();
+  const params=url.searchParams.getAll('blogId'),pathId=profile?.[1].toLowerCase();
+  if(params.length>1||pathId&&params.length===1&&params[0].toLowerCase()!==pathId)return;
+  const id=pathId??params[0]?.toLowerCase()??'';
   if(/^[a-z0-9_-]{2,60}$/u.test(id))return 'https://blog.naver.com/'+id;
  } catch { /* Not a supported writing frame. */ }
 }

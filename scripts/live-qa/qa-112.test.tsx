@@ -94,8 +94,8 @@ it('keeps a confirmed edit after an older poll fails', async () => {
 it('keeps the native unsupported reflow checkbox disabled across a refresh', async () => {
  await act(async () => root.render(<App/>)); await act(async () => button('줄바꿈').click());
  const boxes = () => host.querySelectorAll<HTMLInputElement>('.rules-form input[type=checkbox]');
- expect(boxes()[0].disabled).toBe(false); expect(boxes()[1].disabled).toBe(true);
- await poll(); expect(boxes()[0].disabled).toBe(false); expect(boxes()[1].disabled).toBe(true);
+ expect(boxes()).toHaveLength(1); expect(boxes()[0].disabled).toBe(true);
+ await poll(); expect(boxes()).toHaveLength(1); expect(boxes()[0].disabled).toBe(true);
 });
 
 it('recovers normal editing after a temporary disconnect and a new session', async () => {
@@ -108,11 +108,12 @@ it('recovers normal editing after a temporary disconnect and a new session', asy
 
 it('keeps both toggle intents when the same checkbox is clicked twice before storage responds', async () => {
  const initial = defaultDatabase().settings.rules, pending: Partial<BreakRules>[] = [];
- await act(async () => root.render(<RulesEditor rules={initial} canReflow={false} onChange={patch => pending.push(patch)}/>));
+ await act(async () => root.render(<RulesEditor rules={initial} onChange={patch => pending.push(patch)}/>));
  const box = host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
  await act(async () => box.click());
  await act(async () => box.click());
  const stored = pending.reduce<BreakRules>((rules, patch) => ({...rules, ...patch}), initial);
- await act(async () => root.render(<RulesEditor rules={stored} canReflow={false} onChange={() => {}}/>));
- expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(initial.preserveExisting);
+ await act(async () => root.render(<RulesEditor rules={stored} onChange={() => {}}/>));
+ expect(pending).toEqual([{reflow:true},{reflow:false}]);
+ expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false);
 });

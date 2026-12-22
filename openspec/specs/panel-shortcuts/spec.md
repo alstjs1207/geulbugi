@@ -111,7 +111,61 @@
 - **WHEN** 현재 프리셋에 연결된 슬롯에 실제 키 조합이 등록되어 있다
 - **THEN** 해당 카드에 키 배지를 표시하고, 기능 연결이나 키가 해제되면 배지를 제거하며 다른 프리셋·줄바꿈에 연결된 키나 미지정 자리표시자를 표시하지 않는다. 복귀 갱신과 카드 클릭 동작을 유지한다
 
+### Requirement: PANEL-011 일반 문단 사이의 빈 줄
+시스템은 적용 범위 안에서 각 문장이 끝나고 다음 문장이 이어지면 새 줄에서 시작해야 한다(SHALL). 1문장 설정은 문장이 끝날 때마다 빈 줄을 채우며 일반 문단 사이에도 적용한다. 2문장 설정은 연속한 문단의 문장을 이어 세어 두 문장을 마친 위치에만 빈 줄을 채워야 한다(SHALL). 기존 빈 줄과 원문을 보존하고 보호된 요소를 건너뛰거나 적용 범위 밖에 간격을 추가하지 않아야 한다(MUST).
+
+#### Scenario: 이미 나뉜 일반 문단의 간격 보완
+- **WHEN** 일반 본문 범위에서 빈 줄을 1줄 또는 2줄로 설정하고 연속한 일반 문단 사이가 설정보다 좁다
+- **THEN** AI 글처럼 이미 문단이 나뉜 경우에도 부족한 빈 줄을 미리보기에서 표시하고 실제 본문에 반영한다
+
+#### Scenario: 선택 영역 안에서 이미 나뉜 문단의 간격 보완
+- **WHEN** 사용자가 선택 영역에서 연속한 일반 문단의 양쪽 글자를 드래그하고, 그 사이의 빈 줄이 설정보다 적다
+- **THEN** 선택 안의 문단 사이에 일반 본문과 같은 기준으로 부족한 빈 줄을 추가하며 선택 밖 문단과 닿는 경계는 그대로 둔다
+
+#### Scenario: 2문장 간격과 긴 문장 줄바꿈
+- **WHEN** 2문장과 빈 줄 1줄을 선택하고 연속한 일반 문단이 한 문장씩 나뉘어 있거나 긴 문장이 중간에서 줄바꿈됐다
+- **THEN** 앞 문단에서 이어 문장을 세고 두 문장이 끝난 곳에 빈 줄을 채운다. 문장 중간의 줄바꿈을 문장 끝으로 세지 않으며 이미 빈 줄이 있는 곳에서는 다음 문장 묶음을 다시 센다
+
+#### Scenario: 같은 문단 안에 두 문장이 이어짐
+- **WHEN** 2문장과 빈 줄 1줄을 선택하고 같은 문단에 문장이 이어진다
+- **THEN** 두 번째 문장을 바로 다음 줄에서 시작하고 두 번째 문장 뒤에 본문이 이어지면 빈 줄을 한 줄 넣는다
+
+#### Scenario: 한 문단 안의 기존 줄바꿈을 지나 문장 세기
+- **WHEN** 이미 줄바꿈이 들어 있는 일반 문단을 정리한다
+- **THEN** 문단 전체를 기준으로 이어서 문장을 세며 이미 있는 줄바꿈을 보존한다. 화면에서는 줄마다 다시 세는 스위치를 제거하고 예전 설정이나 백업에 저장된 스위치 값과 관계없이 같은 규칙을 적용한다
+
+#### Scenario: 연속 적용 중 커서 위치 이동
+- **WHEN** 여러 문단을 정리하는 동안 첫 클릭 후에도 본문이 그대로이고 네이버의 입력 커서가 요청 위치에서 확인되지 않는다
+- **THEN** 최신 좌표에서 커서 이동만 한 번 다시 시도한다. 네이버가 문단 전체를 선택해 한 번의 방향키로 요청 위치를 만들 수 없는 경우에도 같은 규칙을 적용한다. 요청 위치가 확인된 후에 줄바꿈을 입력하며 확인이 실패하면 기존 복구 규칙을 적용한다
+
+### Requirement: PANEL-012 기능 탭의 공통 선택 위치 표시
+패널은 모든 기능 탭에서 연결 상태와 본문 선택 위치를 공통 상단에 표시해 탭 메뉴의 세로 위치를 유지해야 한다(SHALL).
+
+#### Scenario: AI 쓰기 또는 예약 탭으로 전환
+- **WHEN** 사용자가 서식 등 다른 기능에서 AI 쓰기 또는 예약으로 이동한다
+- **THEN** 같은 선택 위치 카드와 본문 위치 확인 동작을 탭 메뉴 위에 표시한다
+
+### Requirement: PANEL-013 사이드패널 업데이트 안내
+시스템은 더 새 버전의 글부기가 설치된 뒤 사이드패널을 열면 해당 버전의 업데이트 팝업을 표시해야 한다(SHALL). 안내에서 상세 변경 내용을 볼 수 있어야 하며(SHALL), 확인 또는 닫은 버전은 같은 Chrome 프로필에서 다시 자동으로 표시하지 않아야 한다(MUST). 패널 하단 버전에서 상세 변경 내용을 다시 열 수 있어야 한다(SHALL).
+
+#### Scenario: 업데이트 뒤 다시 열기
+- **WHEN** 이전 버전에서 업데이트한 뒤 글부기 사이드패널을 연다
+- **THEN** 팝업에 설치 버전과 상세 변경 내용을 함께 표시한다. 다른 대화상자가 열려 있다면 먼저 완료할 수 있게 한다
+
+#### Scenario: 안내 확인과 재열람
+- **WHEN** 팝업을 확인하거나 닫은 뒤 같은 버전에서 패널을 다시 연다
+- **THEN** 팝업을 자동으로 열지 않고 하단 버전에서 상세 내용을 계속 열 수 있다
+
+#### Scenario: 버전의 상세 변경 내용
+- **WHEN** 사용자가 업데이트 내용을 연다
+- **THEN** 해당 버전에 기록된 새 기능·기능 개선·버그 수정을 제목과 짧은 설명으로 보여준다
+
+#### Scenario: 새로 설치하거나 같은 버전을 다시 로드
+- **WHEN** 확장을 최초로 설치하거나 이미 확인한 같은 버전을 다시 로드한다
+- **THEN** 새 업데이트 안내를 표시하지 않는다
+
 ## Evidence
+- PANEL-013: `src/ui/UpdateNotice.tsx`, `src/platform/extension-update.ts`, `tests/update-notice.test.tsx`.
 - 구현: `src/background.ts`, `src/ui/App.tsx`, `src/ui/ShortcutPresets.tsx`, `src/editor/native-adapter.ts`.
 - 자동 검사: `tests/shortcut-routing.test.ts`, `tests/shortcut-connection.test.tsx`, `tests/shortcut-presets.test.tsx`, `tests/reliability-fixes.test.ts`.
 - PANEL-004는 소스 검토 근거다. 무시되는 로컬 `artifacts/`의 과거 브라우저 기록을 재현 가능한 필수 테스트로 사용하지 않는다.
@@ -121,3 +175,6 @@
 - PANEL-008: `src/ui/App.tsx`, `src/ui/RulesEditor.tsx`, `src/core/defaults.ts`, `src/platform/storage.ts`, `src/background.ts`, `tests/backup-demo.test.ts`, `tests/linebreak-default-migration.test.ts`, `docs/개선-줄바꿈-시작안내-20261215.md`, `docs/릴리스-1.2.5-20261215.md`.
 - PANEL-009: `public/manifest.json`, `src/background.ts`, `src/ui/App.tsx`, `tests/shortcut-routing.test.ts`, `tests/shortcut-connection.test.tsx`, `docs/기능-줄바꿈-단축키-20261215.md`.
 - PANEL-010: `src/platform/shortcuts.ts`, `src/ui/useShortcutKeys.ts`, `src/ui/ShortcutPresets.tsx`, `src/ui/App.tsx`, `tests/shortcut-key-display.test.tsx`, `tests/preset-shortcut-badges.test.tsx`, `docs/개선-단축키-키표시-20261215.md`.
+- PANEL-011: `src/core/linebreak.ts`, `src/ui/BreakPreview.tsx`, `src/editor/reader.ts`, `tests/linebreak.test.ts`, `tests/linebreak-preview.test.tsx`. 미리보기와 모의 네이버 문단 입력·커서 좌표 변경·되돌리기를 검증한다.
+- PANEL-011 네이버 검증(2026-12-17): 가운데 정렬된 별도 테스트 원고에서 20자·2문장·빈 줄 1줄 기준으로 22개 문단을 적용했다. 17번째 제보 문장의 쉼표 뒤 줄바꿈과 전체 적용 전 상태로의 복원을 확인했다.
+- PANEL-012: `src/ui/App.tsx`, `tests/fast-editing-state.test.tsx`. 기능 탭을 모두 전환하며 선택 위치 카드가 유지되는지 확인한다.

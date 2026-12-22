@@ -6,18 +6,30 @@
 ## Requirements
 
 ### Requirement: DATA-001 최소 권한과 원고 처리
-확장은 Manifest V3와 Chrome 116 이상을 지원하고 storage·sidePanel 및 blog.naver.com·m.blog.naver.com의 HTTPS 호스트 권한만 요청해야 한다(MUST). 원고를 운영자 서버·광고·분석 서비스·AI API로 전송하지 않아야 한다(MUST).
+확장은 Manifest V3와 Chrome 116 이상을 지원하고 storage·sidePanel·nativeMessaging 및 blog.naver.com·m.blog.naver.com의 HTTPS 호스트 권한만 기본으로 요청해야 한다(MUST). 사진 참조에 필요한 pstatic.net HTTPS 권한은 사용자가 AI 생성을 실행할 때 선택 권한으로 요청해야 한다(MUST). 운영자 서버·광고·분석 서비스로 원고를 전송하지 않아야 한다(MUST). AI 작업은 사용자가 명시적으로 실행할 때만 선택한 입력·문체·사진을 로컬 연결 프로그램을 통해 선택한 Codex 또는 Claude Code로 전달해야 한다(MUST).
 
 #### Scenario: 설치 패키지 검사
 - **WHEN** 설치 패키지를 준비한다
 - **THEN** 권한·실행 리소스·개인정보처리방침·저작권 고지와 개발용 파일 혼입을 검사한다
 
+#### Scenario: AI 실행과 일반 편집
+- **WHEN** 일반 편집 기능을 쓰거나 사용자가 AI 작업을 실행한다
+- **THEN** 일반 편집은 기기에서 처리하고 AI 실행에 필요한 자료만 전송하며 쿠키·네이버 비밀번호·인증 토큰을 전송 자료에 포함하지 않는다
+
+#### Scenario: AI 공개 정보 검색
+- **WHEN** 사용자가 본문 생성을 실행하고 AI가 공개 자료를 검색·조회한다
+- **THEN** 선택한 제공자의 검색·조회 도구를 사용하며 검색어·요청 주소가 검색 서비스와 조회 사이트에 전달될 수 있음을 공개하고 개인정보·원고 전체를 검색어로 사용하지 않도록 지시한다
+
 ### Requirement: DATA-002 설정과 백업의 범위 및 호환성
-시스템은 설정·프리셋·등록한 공개 글을 로컬에 보존하고, 백업에는 사용자 선택에 따른 설정·프리셋·등록 글만 포함해야 한다(SHALL). 본문 전체·쿠키·비밀번호·로그인 세션을 백업에 포함하지 않아야 한다(MUST).
+시스템은 설정·프리셋·등록한 공개 글을 로컬에 보존하고, 백업에는 사용자 선택에 따른 설정·프리셋·등록 글만 포함해야 한다(SHALL). AI 설정에는 AI 선택·인터뷰 답변·프롬프트·블로그별 문체를 포함하고 본문 전체·입력 초안·사진·쿠키·비밀번호·로그인 세션은 백업에서 제외해야 한다(MUST).
 
 #### Scenario: 업데이트와 백업 가져오기
 - **WHEN** 기존 자료를 읽거나 백업을 가져온다
 - **THEN** 기존 schemaVersion 1과 백업 version 1 호환성을 유지하고 지원하지 않는 값·손상된 JSON·범위 밖 자료를 거절한다
+
+#### Scenario: AI 설정 백업
+- **WHEN** AI 설정을 포함해 백업하고 복원한다
+- **THEN** AI 선택·사용자 프롬프트·답변·문체만 복원하며 토큰·원문·임시 입력은 포함하지 않는다
 
 ### Requirement: DATA-003 로컬 참조와 외부 기능 공개
 시스템은 링크 카드 주소 참조를 최근 최대 1,000개로 제한하고, 네이버 조회·링크 카드·사진 업로드에 필요한 통신과 로컬 자료 삭제 방법을 개인정보처리방침에 공개해야 한다(SHALL).
@@ -82,3 +94,5 @@
 - 2026-11-23 5개 등록·아이디 입력: `tests/blog-profiles.test.ts`, `tests/blog-settings.test.tsx`, `tests/blog-profile-ui.test.tsx`, `docs/기능-블로그5개-아이디등록-20261123.md`.
 
 - 네이버 초기·임시저장 분류 연결: `src/core/native-category.ts`, `src/platform/native-category-observer.ts`, `tests/native-category-observer.test.ts`.
+
+- AI 로컬 1.4.0: `src/core/ai-writing.ts`, `src/platform/ai-inputs.ts`, `src/platform/ai-background.ts`, `native/host.mjs`, `scripts/install-ai-host.mjs`, `tests/ai-writing.test.ts`, `tests/native-host.test.mjs`, `docs/AI-글쓰기-설치.md`. 새 정책의 공개 배포·실계정 검수는 별도이며 스토어 제출하지 않았다.

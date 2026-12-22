@@ -1,3 +1,4 @@
+import {DEFAULT_AI_SETTINGS} from './ai-writing';
 import type { Database } from './types';
 import { hydrateDatabase } from './backup';
 import { upsertPosts } from './security';
@@ -34,6 +35,17 @@ export function mergeDatabase(current:Database,base:Database,next:Database):Data
    settings.schedule={...currentSchedule,
     ...(!equal(baseSchedule.defaultTime,next.settings.schedule.defaultTime)?{defaultTime:next.settings.schedule.defaultTime}:{}),
     ...(!equal(baseSchedule.times,next.settings.schedule.times)?{times:next.settings.schedule.times}:{})};
+  }
+ }
+ if(!equal(base.settings.ai,next.settings.ai)){
+  if(!next.settings.ai)delete settings.ai;
+  else{
+   const currentAi=settings.ai??DEFAULT_AI_SETTINGS(),baseAi=base.settings.ai??DEFAULT_AI_SETTINGS();
+   settings.ai={...currentAi,styles:{...currentAi.styles}};
+   for(const key of ['provider','promptMode','customPrompt','answers'] as const)if(!equal(baseAi[key],next.settings.ai[key]))Object.assign(settings.ai,{[key]:next.settings.ai[key]});
+   for(const key of new Set([...Object.keys(baseAi.styles),...Object.keys(next.settings.ai.styles)]))if(!equal(baseAi.styles[key],next.settings.ai.styles[key])){
+    if(next.settings.ai.styles[key])settings.ai.styles[key]=next.settings.ai.styles[key];else delete settings.ai.styles[key];
+   }
   }
  }
  const posts=mergeItems(current.posts,base.posts,next.posts,p=>p.url);
